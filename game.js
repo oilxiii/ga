@@ -239,7 +239,7 @@
     const classifications=targets.map(t=>E.attackResultFromDice(state,attacker,t,weapon,result.dice).results);
     const choices=result.dice.map((d,i)=>i).filter(i=>classifications.every(r=>r[i]==="miss"));if(!choices.length){done();return;}
     const card=getTactic("target-reacquisition",attacker.team),apply=indices=>{if(!indices.length){done();return;}useResponse(card);const dice=[...result.dice];indices.forEach(i=>dice[i]=Math.floor(Math.random()*10)+1);const fresh=E.attackResultFromDice(state,attacker,defender,weapon,dice,{criticalEffectsDisabled:result.criticalEffectsDisabled});Object.assign(result,{dice:fresh.dice,results:fresh.results,hits:fresh.hits,criticals:fresh.criticals,damage:fresh.damage,criticalBonusDamage:fresh.criticalBonusDamage});if(result.sharedThreshold)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,targets);if(indices.length>=3&&state.tacticDecks[attacker.team].length){state.hands[attacker.team].push(state.tacticDecks[attacker.team].shift());addLog("Target Reacquisition: Draw 1");}lastDice=result;addLog(`Target Reacquisition: Reroll ${indices.length}`);renderAll();showDiceRoll(result,"TARGET REACQUISITION",done,{sharedThreshold:!!result.sharedThreshold,aoeDisplay:result.aoeDisplay,manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});};
-    openResponse([card],()=>{closeModal();if(isAiTeam(attacker.team)){apply(choices);return;}const selected=new Set(choices),modal=ensureModal();modal.innerHTML=`<div class="modal-card newtype-modal"><h2>Target Reacquisition</h2><p>เลือก Miss ที่ต้องการทอยใหม่</p><div class="reroll-picker">${choices.map(i=>`<button class="selected" data-reacq="${i}"><span class="die miss">${result.dice[i]}</span><small>Die ${i+1}</small></button>`).join("")}</div><div class="modal-actions"><button class="primary-btn" data-reacq-confirm>Confirm Reroll</button><button class="action-btn" data-reacq-cancel>Cancel</button></div></div>`;modal.classList.add("show");lockResolutionModal(modal);modal.querySelectorAll("[data-reacq]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.reacq);if(selected.has(i))selected.delete(i);else selected.add(i);b.classList.toggle("selected",selected.has(i));});modal.querySelector("[data-reacq-confirm]").onclick=()=>{closeModal();apply([...selected]);};modal.querySelector("[data-reacq-cancel]").onclick=()=>{closeModal();done();};},done,{misses:choices.length,damage:result.damage});
+    openResponse([card],()=>{closeModal();if(isAiTeam(attacker.team)){apply(choices);return;}const selected=new Set(choices),modal=ensureModal();modal.innerHTML=`<div class="modal-card newtype-modal"><h2>Target Reacquisition</h2><p>เลือก Miss ที่ต้องการทอยใหม่</p><div class="reroll-picker">${choices.map(i=>`<button class="selected" data-reacq="${i}"><span class="die miss">${result.dice[i]}</span><small>Die ${i+1}</small></button>`).join("")}</div><div class="modal-actions"><button class="primary-btn" data-reacq-confirm>Confirm Reroll</button><button class="action-btn" data-reacq-cancel>Cancel</button></div></div>`;modal.classList.add("show");lockResolutionModal(modal);modal.querySelectorAll("[data-reacq]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.reacq);if(selected.has(i))selected.delete(i);else selected.add(i);b.classList.toggle("selected",selected.has(i));});modal.querySelector("[data-reacq-confirm]").onclick=()=>{closeModal();apply([...selected]);};modal.querySelector("[data-reacq-cancel]").onclick=()=>{closeModal();done();};},done,{attacker,defenders:targets,misses:choices.length,damage:result.damage});
   }
   function exUnitId(unit){return unit?.originalId||unit?.id;}
   function exChoose(owner,options,label,onChoose,onSkip=null,format=x=>x.name||`${x.q},${x.r}`,score=x=>0){
@@ -371,7 +371,7 @@
     const tactic=()=>{
       const pairs=E.challengePairs(state,targets,side).filter(p=>p.unit.rwsType!=="bit-stave");
       if(!pairs.length||!responseCardReady(side,"interception")){done();return;}
-      const card=getTactic("interception",side);openResponse([card],()=>{closeModal();exChoose(side,pairs,"Interception",pair=>{useResponse(card);usePair(pair,done);},done,p=>`${p.unit.name} → ${p.defender.name||"Garrison"}`,p=>p.unit.hp-p.defender.hp);},done,{challengeGain:Math.max(...pairs.map(p=>p.unit.hp-p.defender.hp))});
+      const card=getTactic("interception",side);openResponse([card],()=>{closeModal();exChoose(side,pairs,"Interception",pair=>{useResponse(card);usePair(pair,done);},done,p=>`${p.unit.name} → ${p.defender.name||"Garrison"}`,p=>p.unit.hp-p.defender.hp);},done,{attacker,defenders:targets,inspectUnits:pairs.map(p=>p.unit),challengeGain:Math.max(...pairs.map(p=>p.unit.hp-p.defender.hp))});
     };
     if(!native.length){tactic();return;}
     if(isAiTeam(side)&&Math.max(...native.map(p=>p.unit.hp-p.defender.hp))<3){tactic();return;}
@@ -461,7 +461,7 @@
         modal.querySelectorAll("[data-neutralize-defender]").forEach(button=>button.addEventListener("click",()=>{
           const defender=defenders.find(unit=>unit.id===button.dataset.neutralizeDefender);closeModal();resolveWith(defender);
         }));
-      },next,{attackerHp:attacker.hp,attackerVp:attacker.vp||0,attackerUpgrades:totalUpgrades(attacker),neutralizeValue:isAiTeam(defendingTeam)&&Number.isFinite(weapon.strength)&&A.attackBoostValue?Math.max(...defenders.map(t=>A.attackBoostValue(state,attacker,[t],weapon,E,0,true)))+totalUpgrades(attacker)*18:undefined});
+      },next,{attacker,defenders,attackerHp:attacker.hp,attackerVp:attacker.vp||0,attackerUpgrades:totalUpgrades(attacker),neutralizeValue:isAiTeam(defendingTeam)&&Number.isFinite(weapon.strength)&&A.attackBoostValue?Math.max(...defenders.map(t=>A.attackBoostValue(state,attacker,[t],weapon,E,0,true)))+totalUpgrades(attacker)*18:undefined});
     });};
     const attackingWindow=afterAttacker=>{
     if(attacker.zone!=="board"){onComplete(false);return;}
@@ -485,7 +485,7 @@
       weapon.tacticStrengthBonus=(weapon.tacticStrengthBonus||0)+2;
       addLog(`Breaking Blow: ${attacker.name} ได้ Strength +2 และทำลาย Upgrade ของ Target Unit ทุกตัว`);
       renderAll();destroyBreakingBlowUpgrades(attacker.team,targets,afterAttacker);
-    },afterAttacker,{targets:targets.length,targetUpgrades:targets.filter(t=>t?.weapons&&t.zone==="board").reduce((sum,t)=>sum+totalUpgrades(t),0),attackBoostValue:isAiTeam(attacker.team)&&Number.isFinite(weapon.strength)&&A.attackBoostValue?A.attackBoostValue(state,attacker,targets,weapon,E,3):undefined,breakingBlowValue:isAiTeam(attacker.team)&&Number.isFinite(weapon.strength)&&A.attackBoostValue?A.attackBoostValue(state,attacker,targets,weapon,E,2):undefined});
+    },afterAttacker,{attacker,defenders:targets,targets:targets.length,targetUpgrades:targets.filter(t=>t?.weapons&&t.zone==="board").reduce((sum,t)=>sum+totalUpgrades(t),0),attackBoostValue:isAiTeam(attacker.team)&&Number.isFinite(weapon.strength)&&A.attackBoostValue?A.attackBoostValue(state,attacker,targets,weapon,E,3):undefined,breakingBlowValue:isAiTeam(attacker.team)&&Number.isFinite(weapon.strength)&&A.attackBoostValue?A.attackBoostValue(state,attacker,targets,weapon,E,2):undefined});
     };
     if(state.factions?.[attacker.team]==="unicorn"||state.factions?.[attacker.team]?.startsWith("custom-"))uniOfferSynchrony(attacker,targets,weapon,afterSynchrony);else afterSynchrony();
     };
@@ -504,7 +504,7 @@
       if(result)result.damage=Math.max(0,(result.damage||0)+1);
       addLog(`Strikethrough: การโจมตีครั้งนี้ Damage +1${targets.length>1?` ต่อ Target ทั้ง ${targets.length} ตัว`:""}`);
       renderAll();onComplete();
-    },onComplete,{damage:result?.damage||0,targets:targets.length,strikethroughValue:isAiTeam(attacker.team)&&A.damageCardValue?targets.reduce((sum,t)=>sum+A.damageCardValue(t,result?.damage||0,1,E,state),0):undefined});
+    },onComplete,{attacker,defenders:targets,damage:result?.damage||0,targets:targets.length,strikethroughValue:isAiTeam(attacker.team)&&A.damageCardValue?targets.reduce((sum,t)=>sum+A.damageCardValue(t,result?.damage||0,1,E,state),0):undefined});
   }
 
   function offerClaimingVengeanceObjective(attacker,target,weapon,onComplete=()=>{}) {
@@ -565,7 +565,7 @@
       modal.innerHTML=`<div class="modal-card"><span class="eyebrow">${(card.name||card.id).toUpperCase()} // AFTER ATTACK ROLL</span><h2>เลือก Defender ที่จะป้องกัน</h2><p>${card.name} ลด Damage ให้ Defender เพียง 1 ตัวในการโจมตีครั้งนี้</p><div class="modal-actions">${candidates.map(entry=>`<button class="primary-btn" data-quick-block="${entry.target.id}">${entry.target.name||"Garrison"} · Damage ${entry.result.damage} · -${reductionFor(card.id,entry)}</button>`).join("")}</div></div>`;
       modal.classList.add("show");lockResolutionModal(modal);
       modal.querySelectorAll("[data-quick-block]").forEach(button=>button.addEventListener("click",()=>apply(candidates.find(entry=>entry.target.id===button.dataset.quickBlock))));
-    },onComplete,{...responseContexts[cards[0].id],responseContexts});
+    },onComplete,{attacker,defenders:damaged.map(e=>e.target),...responseContexts[cards[0].id],responseContexts});
   }
 
   function offerAfterAttackRollTactics(attacker,target,weapon,result,reductions,onComplete=()=>{}) {
@@ -601,7 +601,7 @@
       const started=startMoveFor(unit,2,0,"Iron-Blooded Tenacity",moved=>afterUnitMove(unit,"tactic",attackAfterMove,moved),{allowStay:true,returnMenu:"main",onCancel:attackAfterMove});
       if(!started)attackAfterMove();
       else if(isAiTeam(unit.team))scheduleAiResolveMode();
-    },completeDefeat,{hp:0,attackerAlive:true});
+    },completeDefeat,{attacker:attackSource,defenders:[unit],hp:0,attackerAlive:true});
     return true;
   }
   function assetPath(path) { return window.GA_ASSETS?.[path] || path; }
@@ -1962,9 +1962,8 @@
         <circle class="unit-base ${teamClass}" cx="${cx}" cy="${cy}" r="20"></circle>
         ${isEngaged?`<circle class="engaged-outline" cx="${cx}" cy="${cy}" r="22.25"></circle>`:""}
         <image class="unit-portrait" href="${unit.icon}" x="${cx-18}" y="${cy-20}" width="36" height="36" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clip})"></image>
-        ${isEngaged?`<g class="engaged-persistent-badge" aria-label="ENGAGED · Move -1"><rect x="${cx-21}" y="${cy-29}" width="42" height="11" rx="4"></rect><text x="${cx}" y="${cy-23.4}">ENGAGED</text></g>`:""}
         ${unit.id===state.activeUnitId ? `<g class="active-turn-marker" aria-hidden="true">
-          <path class="active-turn-triangle" d="M ${cx-7} ${cy-31} L ${cx+7} ${cy-31} L ${cx} ${cy-22} Z"></path>
+          <path class="active-turn-triangle" d="M ${cx-7} ${cy-(isEngaged?41:31)} L ${cx+7} ${cy-(isEngaged?41:31)} L ${cx} ${cy-(isEngaged?32:22)} Z"></path>
         </g>` : ""}
         ${mode?.type==="attack"&&mode.attackAgainPrompt&&mode.unitId===unit.id&&!isAiTeam(unit.team) ? renderAttackAgainPrompt(cx,cy) : ""}
         ${unit.weaponBadge ? `<rect class="weapon-badge" x="${cx+8}" y="${cy-21}" width="23" height="11" rx="2"></rect><text class="weapon-badge-text" x="${cx+19.5}" y="${cy-15.5}">${unit.weaponBadge}</text>` : ""}
@@ -1992,11 +1991,15 @@
       defs+=`<clipPath id="${clip}"><circle cx="${cx}" cy="${cy}" r="10.6"/></clipPath>`;
       units+=`<g pointer-events="none" opacity="0.85" aria-label="RWS movement preview"><circle cx="${cx}" cy="${cy}" r="18" fill="#152c35" stroke="#ffe08a" stroke-width="2" stroke-dasharray="4 3"/><circle cx="${cx}" cy="${cy}" r="12" fill="#29323c" stroke="${sideColor(remote.team)}" stroke-width="2.5"/><image href="${remote.icon}" x="${cx-12}" y="${cy-12}" width="24" height="24" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clip})"/><text x="${cx}" y="${cy+25}" text-anchor="middle" font-size="9" fill="#ffe08a">PREVIEW</text></g>`;
     }
-    let engagedLayer="";
+    let engagedLayer=state.units.filter(unit=>unit.zone==="board"&&E.engagedTargets(state,unit).length).map(unit=>{
+      const cx=x0+unit.q*dx,cy=y0+(unit.r+(unit.q&1)*.5)*dy;
+      const y=Math.max(2,cy-29);
+      return `<g class="engaged-persistent-badge" data-engaged-unit="${unit.id}" aria-label="ENGAGED · Move -1"><rect x="${cx-23}" y="${y}" width="46" height="12" rx="4"></rect><text x="${cx}" y="${y+6}">ENGAGED</text></g>`;
+    }).join("");
     if(active&&hasEngagement){
       const activeCx=x0+active.q*dx,activeCy=y0+(active.r+(active.q&1)*.5)*dy;
       engagedLayer+=engagedMarker(activeCx,activeCy,"MOVE -1","penalty");
-      engagedTargets.forEach(target=>{
+      engagedTargets.filter(target=>!target.weapons).forEach(target=>{
         const targetCx=x0+target.q*dx,targetCy=y0+(target.r+(target.q&1)*.5)*dy;
         engagedLayer+=engagedMarker(targetCx,targetCy,"ENGAGED","target");
       });
@@ -2100,6 +2103,7 @@
 
   function renderActions() {
     const unit=modeUnit(); const menu=$("#command-menu");
+    $("#command-dock")?.scrollTo?.(0,0);
     renderCommandStatus(unit,!!(unit&&menuOpen&&!mode&&!isAiTeam(unit.team)&&!(movementDraft?.movementType==="dash"&&movementDraft.placed)));
     menu.classList.toggle("char-kick-menu",mode?.type==="char-kick");
     if(unit&&isAiTeam(unit.team)){menu.innerHTML="";return;}
@@ -2107,12 +2111,12 @@
     if (mode) {
       if(mode.type==="uni-path"){
         const affected=mode.affected||[],budget=E.movementBudget(state,unit,mode.original.allowance,mode.original.reachOptions||{});
-        menu.innerHTML=`<div class="command-caption"><span>${mode.original.label}</span><span>PATH</span></div><div class="dash-preview-note"><strong>${mode.pathCost} / ${budget} MOVE</strong><small>${affected.length} ${mode.original.label==="Critical Rescue"?"GARRISON":"ENEMY"} · ${mode.canEnd?"READY":"SELECT HEX"}</small></div><div class="command-list">${mode.canEnd?`<button class="command-item confirm-move" id="uni-confirm"><span>${mode.original.label==="Critical Rescue"?"Confirm Move":"Confirm Route"}</span><small>${mode.original.adjustableMovement?"SELECT DESTINATION":"RESOLVE"}</small></button>`:""}<button class="command-item" id="uni-back" ${mode.path.length<=1?"disabled":""}><span>‹ Back</span><small>PREVIOUS HEX</small></button>${mode.original.label!=="Critical Rescue"?'<button class="command-item" id="uni-normal"><span>Choose Destination</span><small>NORMAL MOVE</small></button>':""}<button class="command-item danger" id="uni-cancel"><span>Cancel Move</span></button></div>`;
+        menu.innerHTML=`<div class="command-caption"><span>${mode.original.label}</span><span>PATH</span></div><div class="command-list"><button class="command-item command-nav danger" id="uni-cancel"><span>Cancel Move</span></button><div class="dash-preview-note"><strong>${mode.pathCost} / ${budget} MOVE</strong><small>${affected.length} ${mode.original.label==="Critical Rescue"?"GARRISON":"ENEMY"} · ${mode.canEnd?"READY":"SELECT HEX"}</small></div>${mode.canEnd?`<button class="command-item confirm-move" id="uni-confirm"><span>${mode.original.label==="Critical Rescue"?"Confirm Move":"Confirm Route"}</span><small>${mode.original.adjustableMovement?"SELECT DESTINATION":"RESOLVE"}</small></button>`:""}<button class="command-item" id="uni-back" ${mode.path.length<=1?"disabled":""}><span>‹ Back</span><small>PREVIOUS HEX</small></button>${mode.original.label!=="Critical Rescue"?'<button class="command-item" id="uni-normal"><span>Choose Destination</span><small>NORMAL MOVE</small></button>':""}</div>`;
         menu.querySelector("#uni-confirm")?.addEventListener("click",uniPathConfirm);menu.querySelector("#uni-back").addEventListener("click",uniPathBack);menu.querySelector("#uni-cancel").addEventListener("click",uniPathCancel);menu.querySelector("#uni-normal")?.addEventListener("click",uniPathNormal);positionCommandMenu(unit);return;
       }
       if(mode.type==="ex-hex"&&mode.previewRws){
         const picked=!!mode.previewHex;
-        menu.innerHTML=`<div class="command-caption"><span>RWS MOVE</span><span>${picked?"PREVIEW":"SELECTING"}</span></div><div class="dash-preview-note"><strong>${mode.hint}</strong><small>${picked?"ยืนยันตำแหน่ง หรือเลือกช่องใหม่ · RWS ยังไม่ย้ายจริง":"เลือกช่องว่างเพื่อดูตำแหน่งก่อนยืนยัน"}</small></div><div class="command-list">${picked?'<button class="command-item confirm-move" id="confirm-rws-move"><span>Confirm Move</span><small>ยืนยันตำแหน่ง RWS</small></button><button class="command-item" id="adjust-rws-move"><span>‹ Back</span><small>SELECT HEX AGAIN</small></button>':""}${mode.required?"":'<button class="command-item danger" id="cancel-rws-move"><span>Cancel Move</span><small>RETURN WITHOUT USING</small></button>'}</div>`;
+        menu.innerHTML=`<div class="command-caption"><span>RWS MOVE</span><span>${picked?"PREVIEW":"SELECTING"}</span></div><div class="command-list">${mode.required?"":'<button class="command-item command-nav danger" id="cancel-rws-move"><span>Cancel Move</span><small>RETURN WITHOUT USING</small></button>'}<div class="dash-preview-note"><strong>${mode.hint}</strong><small>${picked?"ยืนยันตำแหน่ง หรือเลือกช่องใหม่ · RWS ยังไม่ย้ายจริง":"เลือกช่องว่างเพื่อดูตำแหน่งก่อนยืนยัน"}</small></div>${picked?'<button class="command-item confirm-move" id="confirm-rws-move"><span>Confirm Move</span><small>ยืนยันตำแหน่ง RWS</small></button><button class="command-item" id="adjust-rws-move"><span>‹ Back</span><small>SELECT HEX AGAIN</small></button>':""}</div>`;
         menu.querySelector("#confirm-rws-move")?.addEventListener("click",exConfirmRwsMove);
         menu.querySelector("#adjust-rws-move")?.addEventListener("click",exAdjustRwsMove);
         menu.querySelector("#cancel-rws-move")?.addEventListener("click",exCancelRwsMove);
@@ -2133,11 +2137,11 @@
       const aoeConfirm=mode.type==="aoe-confirm";
       const backText=draftKick?"‹ Back · เปลี่ยนจุด Dash":aoeConfirm?"‹ Back · เปลี่ยนทิศ":"‹ Back";
       const backSub=draftKick?"SELECT DASH HEX AGAIN":aoeConfirm?"SELECT DIRECTION AGAIN":"CANCEL";
-      const cancelButton=mode.required?"":`<button class="command-item" id="cancel-mode"><span>${backText}</span><small>${backSub}</small></button>`;
+      const cancelButton=mode.required?"":`<button class="command-item command-nav" id="cancel-mode"><span>${backText}</span><small>${backSub}</small></button>`;
       const stopPushButton=mode.type==="push-direction"&&mode.canStop?`<button class="command-item" id="stop-push"><span>หยุด Push</span><small>ยืนยันระยะปัจจุบัน</small></button>`:"";
       const stopPullButton=mode.type==="pull-target"&&mode.canStop?`<button class="command-item" id="stop-pull"><span>Pull 0</span><small>ไม่เคลื่อนที่ · การโจมตียังดำเนินต่อ</small></button>`:"";
       const twinDirectionButtons=mode.type==="aoe-direction"?(mode.directionChoices||[]).map(choice=>`<button class="command-item" data-aoe-rotation="${choice.rotation}"><span>แนวยิง ${choice.rotation+1}</span><small>${choice.legal?`${choice.targets.length} TARGET${choice.targets.length===1?"":"S"}`:"PREVIEW"}</small></button>`).join(""):"";
-      menu.innerHTML=`<div class="command-caption"><span>${mode.type==="ex-hex"?mode.hint:mode.type.toUpperCase()}</span><span>${draftKick?"DASH DECISION":"SELECTING"}</span></div>${dropWarning}${charKickAlert}${pushAlert}${pullAlert}${attackAlert}<div class="command-list">${kickButtons}${twinDirectionButtons}${uniCanPlanBlitz(unit,mode)?'<button class="command-item" id="uni-plan-route"><span>Choose Route</span><small>OPTIONAL · BLITZING SLASH</small></button>':""}${mode.type==="move"&&mode.allowStay?`<button class="command-item" id="stay-in-place"><span>อยู่ช่องเดิม</span><small>0 HEX</small></button>`:""}${stopPushButton}${stopPullButton}${cancelButton}</div>`;
+      menu.innerHTML=`<div class="command-caption"><span>${mode.type==="ex-hex"?mode.hint:mode.type.toUpperCase()}</span><span>${draftKick?"DASH DECISION":"SELECTING"}</span></div><div class="command-list">${cancelButton}${dropWarning}${charKickAlert}${pushAlert}${pullAlert}${attackAlert}${kickButtons}${twinDirectionButtons}${uniCanPlanBlitz(unit,mode)?'<button class="command-item" id="uni-plan-route"><span>Choose Route</span><small>OPTIONAL · BLITZING SLASH</small></button>':""}${mode.type==="move"&&mode.allowStay?`<button class="command-item" id="stay-in-place"><span>อยู่ช่องเดิม</span><small>0 HEX</small></button>`:""}${stopPushButton}${stopPullButton}</div>`;
       menu.querySelectorAll("[data-char-kick-unit]").forEach(button=>button.addEventListener("click",()=>{
         const target=state.units.find(candidate=>candidate.id===button.dataset.charKickUnit);
         const continuation=mode?.callback||null;
@@ -2153,7 +2157,7 @@
       menu.querySelector("#stay-in-place")?.addEventListener("click",()=>completeMove(unit.q,unit.r));
       menu.querySelector("#stop-push")?.addEventListener("click",()=>mode?.stopCallback?.());
       menu.querySelector("#stop-pull")?.addEventListener("click",()=>mode?.stopCallback?.());
-      menu.querySelector("#cancel-mode")?.addEventListener("click",()=>{const back=mode.returnMenu||"main";const onCancel=mode.onCancel;mode=null;menuOpen=true;menuView=back;if(onCancel)onCancel();renderAll();});
+      menu.querySelector("#cancel-mode")?.addEventListener("click",()=>{if(!mode||mode.required)return;const back=mode.returnMenu||"main";const onCancel=mode.onCancel;mode=null;menuOpen=true;menuView=back;if(onCancel)onCancel();renderAll();});
       positionCommandMenu(unit);
       return;
     }
@@ -2168,7 +2172,7 @@
     if(adjustingDash&&movementDraft?.placed){
       const freeNote=movementDraft.cost===0?" · FREE TL0":"";
       const dashFollowUp=(unit?.originalId||unit?.id)==="red-gundam"?"หลังยืนยันจะตรวจ Shuji Kick":(["chars-zaku","red-comet-zaku"].includes((unit?.originalId||unit?.id))?"หลังยืนยันจะตรวจ Char Kick":"ความสามารถหลัง Dash จะ Resolve ตามปกติ");
-      menu.innerHTML=`<div class="command-caption"><span>DASH PREVIEW</span><span>${unit.weaponBadge||unit.model}</span></div><div class="dash-preview-note"><strong>พร้อมยืนยันตำแหน่ง Dash</strong><small>ยืนยันเพื่อจบ Dash${freeNote} หรือเปลี่ยนตำแหน่งเพื่อหาเป้าหมายใหม่ · ${E.carriedObjective(state,unit)?"WARNING: DROP OBJECTIVE AT START · ":""}${dashFollowUp}</small></div><div class="command-list">${item("ยืนยัน Dash",`TL${movementDraft.cost}${freeNote}`,"confirm-dash",false,"confirm-move")} ${item("เปลี่ยนตำแหน่ง","SELECT HEX AGAIN","adjust-dash")} ${item("ยกเลิก Dash","RETURN TO START","cancel-dash",false,"danger")}</div>`;
+      menu.innerHTML=`<div class="command-caption"><span>DASH PREVIEW</span><span>${unit.weaponBadge||unit.model}</span></div><div class="command-list">${item("ยกเลิก Dash","RETURN TO START","cancel-dash",false,"danger command-nav")}<div class="dash-preview-note"><strong>พร้อมยืนยันตำแหน่ง Dash</strong><small>ยืนยันเพื่อจบ Dash${freeNote} หรือเปลี่ยนตำแหน่งเพื่อหาเป้าหมายใหม่ · ${E.carriedObjective(state,unit)?"WARNING: DROP OBJECTIVE AT START · ":""}${dashFollowUp}</small></div>${item("ยืนยัน Dash",`TL${movementDraft.cost}${freeNote}`,"confirm-dash",false,"confirm-move")} ${item("เปลี่ยนตำแหน่ง","SELECT HEX AGAIN","adjust-dash")}</div>`;
       menu.querySelectorAll("[data-menu-action]").forEach(btn=>btn.addEventListener("click",()=>{
         const action=btn.dataset.menuAction;
         if(action==="confirm-dash"){
@@ -2183,13 +2187,14 @@
     }
     const moveAvailable=adjustingMove||unit.statuses.slow||E.reachable(state,unit,moveDistance).size>0;
     const dashAvailable=adjustingDash||E.reachable(state,unit,["chars-zaku","red-comet-zaku"].includes((unit?.originalId||unit?.id))?D.rules.dash.distance+1:dashDistance).size>0;
+    const undoItem=adjustingMove&&movementDraft.placed?item("↶ Undo Move","RETURN TO START","cancel-advance",false,"undo-move command-nav"):canUndoAdvance(unit)?item("↶ Undo Move","ADVANCE ONLY · RETURN TO START","undo-move",false,"undo-move command-nav"):"";
     const main=(deploying?[
       item("เคลื่อนที่ตอน Deploy",unit.statuses.slow?"CLEAR SLOW":`${moveDistance} HEX`,"advance",false),
       item("Unit Card","INFO","info"),
       item("Wait","LEAVE BASE FIRST","end",true,"danger")
     ]:[
+      undoItem,
       item(adjustingMove?"ปรับตำแหน่งเดิน":"Move",adjustingMove?"เลือกใหม่ในพื้นที่เดิม":unit.statuses.slow?"CLEAR SLOW":!moveAvailable?"NO LEGAL HEX":`${moveDistance} HEX`,"advance",(a.advanced&&!adjustingMove)||!moveAvailable),
-      canUndoAdvance(unit)?item("↶ Undo Move","ADVANCE ONLY · RETURN TO START","undo-move",false,"undo-move"):"",
       item("Attack","WEAPON","attack-menu",a.actionUsed),
       item(adjustingDash?"ปรับตำแหน่ง Dash":"Dash",adjustingDash?"เลือกใหม่ในพื้นที่เดิม":!dashAvailable?"NO LEGAL HEX":`${dashDistance} HEX · TL${D.rules.dash.timeline}${E.carriedObjective(state,unit)?" · DROPS OBJ":""}`,"dash",(a.actionUsed&&!adjustingDash)||!dashAvailable),
       E.carriedObjective(state,unit)?item("Drop Objective","FREE · DROP HERE","drop-objective"):E.supplyScenario(state)&&state.objectives.some(o=>!o.carrierId&&o.q===unit.q&&o.r===unit.r)?item("Pick Up Objective","FREE · COLLECT HERE","pickup-objective"):"",
@@ -2201,8 +2206,8 @@
       item("Unit Card","INFO","info"),
       item("Wait",a.actionUsed?"END":"PRIMARY ACTION REQUIRED","end",!a.actionUsed,"danger")
     ]).join("");
-    const weapons=unit.weapons.map((weapon,index)=>item(weapon.name,`R${weapon.range}${weapon.ignoreLos?" · IGNORE LOS":""} · S${weapon.strength} · TL${weapon.timeline}`,`weapon-${index}`,a.actionUsed)).join("")+item("‹ Back","COMMAND","back");
-    const energizeMenu=item("Confirm Energize","+1 ENERGY · TL2","confirm-energize")+item("‹ Back","COMMAND","back");
+    const weapons=item("‹ Back","COMMAND","back",false,"command-nav")+unit.weapons.map((weapon,index)=>item(weapon.name,`R${weapon.range}${weapon.ignoreLos?" · IGNORE LOS":""} · S${weapon.strength} · TL${weapon.timeline}`,`weapon-${index}`,a.actionUsed)).join("");
+    const energizeMenu=item("‹ Back","COMMAND","back",false,"command-nav")+item("Confirm Energize","+1 ENERGY · TL2","confirm-energize");
     const menuLabel=menuView==="weapons"?"WEAPON":menuView==="energize"?"ENERGIZE":"COMMAND";
     const menuItems=menuView==="weapons"?weapons:menuView==="energize"?energizeMenu:main;
     menu.innerHTML=`<div class="command-caption"><span>${menuLabel}</span><span>${unit.weaponBadge||unit.model}</span></div><div class="command-list">${menuItems}</div>`;
@@ -2210,6 +2215,7 @@
       if(isAiTeam(unit.team))return;
       const action=btn.dataset.menuAction;
       if(action==="undo-move"){undoAdvanceMove();return;}
+      if(action==="cancel-advance"){if(movementDraft?.movementType==="advance")cancelMovementDraft();return;}
       if(action==="attack-menu"){menuView="weapons";renderActions();return;}
       if(action==="energize"){menuView="energize";renderActions();return;}
       if(action==="confirm-energize"){menuOpen=false;menuView="main";handleAction("energize");return;}
@@ -2217,7 +2223,8 @@
       if(action.startsWith("weapon-")){
         const weapon=unit.weapons[Number(action.split("-")[1])];
         menuOpen=false;
-        if(movementDraft)commitMovementDraft(()=>beginAttack(weapon));else beginAttack(weapon);
+        const selectWeapon=()=>{if(unit.zone!=="board"||state.activeUnitId!==unit.id)return;if(!beginAttack(weapon)){menuOpen=true;menuView="weapons";renderAll();}};
+        if(movementDraft)commitMovementDraft(selectWeapon);else selectWeapon();
         return;
       }
       if(action==="info"){showUnitCard(unit);return;}
@@ -2245,11 +2252,24 @@
     return {x:nextX,y:nextY};
   }
 
+  // Keep the menu inside the battlefield, not over the Tactic hand. When only
+  // a sliver of the board is visible, let the menu scroll away with the board.
+  function contextBoardView(view, board, size) {
+    const left=Math.max(view.left,board.left),right=Math.min(view.left+view.width,board.left+board.width);
+    const top=Math.max(view.top,board.top),bottom=Math.min(view.top+view.height,board.top+board.height);
+    const fitsX=right-left>=size.width+16, fitsY=bottom-top>=size.height+16;
+    return {left:fitsX?left:board.left,top:fitsY?top:board.top,width:fitsX?right-left:board.width,height:fitsY?bottom-top:board.height};
+  }
+
   function positionCommandMenu(unit=modeUnit()) {
     const dock=$("#command-dock"), menu=$("#command-menu");
     if(!dock||!menu||!unit||!menuOpen||!menu.innerHTML)return;
     const vv=window.visualViewport;
     const view={left:vv?.offsetLeft||0,top:vv?.offsetTop||0,width:vv?.width||document.documentElement.clientWidth,height:vv?.height||document.documentElement.clientHeight};
+    const body=dock.parentElement;
+    if(!body)return;
+    const board=body.getBoundingClientRect();
+    if(board.width<=0||board.height<=0)return;
     const selecting=!!mode||(movementDraft?.movementType==="dash"&&movementDraft.placed);
     // Reuse the original tap when a submenu or confirmation is rendered. Never
     // move the popup to an off-screen unit or a previous activation's anchor.
@@ -2258,16 +2278,26 @@
       const center=rect?{x:rect.left+rect.width/2,y:rect.top+rect.height/2}:null;
       contextAnchor={owner:state.activeUnitId,x:center&&center.x>=view.left&&center.x<=view.left+view.width?center.x:view.left+view.width/2,y:center&&center.y>=view.top&&center.y<=view.top+view.height?center.y:view.top+view.height/2};
     }
+    // Anchor in battlefield coordinates so scrolling never detaches the menu
+    // from the board, even when a targeting operation is still pending.
+    if(!Number.isFinite(contextAnchor.boardX)||!Number.isFinite(contextAnchor.boardY)){
+      contextAnchor.boardX=contextAnchor.x-board.left;
+      contextAnchor.boardY=contextAnchor.y-board.top;
+    }
+    const anchor={x:board.left+contextAnchor.boardX,y:board.top+contextAnchor.boardY};
     dock.classList.toggle("context-selecting",!!selecting);
     dock.classList.toggle("context-narrow",!selecting&&view.width<360);
-    const width=Math.max(1,Math.min(selecting?260:430,view.width-16));
-    const maxHeight=Math.max(1,selecting?Math.min(view.height-16,Math.max(100,view.height*.40)):view.height-16);
+    dock.classList.toggle("context-has-nav",!!menu.querySelector(".command-nav"));
+    const width=Math.max(1,Math.min(selecting?260:430,view.width-16,board.width-16));
+    const maxHeight=Math.max(1,Math.min(board.height-16,selecting?Math.min(view.height-16,Math.max(100,view.height*.40)):view.height-16));
     dock.style.width=`${width}px`;
     dock.style.maxHeight=`${maxHeight}px`;
     const box=dock.getBoundingClientRect();
-    const pos=contextMenuPosition(view,contextAnchor,{width:box.width,height:box.height},!!selecting);
-    dock.style.left=`${pos.x}px`;
-    dock.style.top=`${pos.y}px`;
+    const size={width:box.width,height:box.height};
+    const area=contextBoardView(view,board,size);
+    const pos=contextMenuPosition(area,anchor,size,!!selecting);
+    dock.style.left=`${pos.x-board.left}px`;
+    dock.style.top=`${pos.y-board.top}px`;
   }
 
   function contextMenuTap(event) {
@@ -2531,7 +2561,7 @@
       addLog(`Another Timeline: ${attacker.name} ทอย Attack Dice ใหม่ทั้งชุดและใช้ผลใหม่`);
       renderAll();showAttackDiceRoll(result,weapon,"ANOTHER TIMELINE",onComplete,attacker);
     };
-    openResponse([card],()=>reroll(),onComplete,{attackRollDamage:result.damage,criticals:result.criticals,hits:result.hits,diceCount:result.dice.length});
+    openResponse([card],()=>reroll(),onComplete,{attacker,defenders:[defender],attackRollDamage:result.damage,criticals:result.criticals,hits:result.hits,diceCount:result.dice.length});
   }
 
   function offerNewtypeReroll(attacker, defender, weapon, result, onComplete) {
@@ -2710,8 +2740,8 @@
     if(unit)unit.lastMovePath=null;
     if(!unit){if(draft.onCancel)draft.onCancel();return false;}
     unit.q=draft.origin.q;unit.r=draft.origin.r;unit.zone=draft.origin.zone;
-    if(draft.movementType==="dash"&&draft.primaryAction)state.activation.actionUsed=false;
-    if(draft.movementType==="advance")state.activation.advanced=false;
+    if(draft.movementType==="dash"&&draft.primaryAction)state.activation.actionUsed=!!draft.activationBefore?.actionUsed;
+    if(draft.movementType==="advance")state.activation.advanced=!!draft.activationBefore?.advanced;
     mode=null;menuOpen=true;menuView="main";
     addLog(`${unit.name} ยกเลิก ${draft.label} และกลับตำแหน่งเดิม`);
     renderAll();
@@ -3041,7 +3071,7 @@
           if(defeated&&finishDefeatedActiveActivation(unit,"Iron Grip"))return;
           continueMovement();
         });
-      },continueMovement,{movementType});
+      },continueMovement,{inspectUnits:[enforcer,unit],movementType});
       return;
     }
     continueMovement();
@@ -3211,7 +3241,7 @@
         :`${weapon.name}: ยังไม่มีเป้าหมายที่ยิงถึง — เลือกทิศเพื่อดูแนวยิงและสิ่งกีดขวาง LOS`;
     const anchorCounts=choices.reduce((counts,choice)=>{const key=E.key(choice.q,choice.r);counts.set(key,(counts.get(key)||0)+1);return counts;},new Map());
     const uniqueAnchors=choices.filter(choice=>anchorCounts.get(E.key(choice.q,choice.r))===1);
-    mode={type:"aoe-direction",unitId:attacker.id,weapon,required:!!options.required,directionChoices:choices,targets:new Set(uniqueAnchors.map(choice=>E.key(choice.q,choice.r))),hint:`${hint} · หรือเลือกแนวยิง 1–6 จากเมนู`,callback:fire};
+    mode={type:"aoe-direction",unitId:attacker.id,weapon,required:!!options.required,returnMenu:"weapons",directionChoices:choices,targets:new Set(uniqueAnchors.map(choice=>E.key(choice.q,choice.r))),hint:`${hint} · หรือเลือกแนวยิง 1–6 จากเมนู`,callback:fire};
     menuOpen=true;renderAll();return true;
   }
 
@@ -3811,7 +3841,7 @@
     const totalShields=Math.max(0,target.upgrades?.shield||0);
     const inactiveShields=Math.min(totalShields,Math.max(0,target.inactiveShields||0));
     const activeShields=Math.max(0,totalShields-inactiveShields);
-    openResponse([card],()=>{useResponse(card);reductions[target.id]=2;closeModal();renderAll();onComplete();},onComplete,{damage:result.damage,effectiveDamage:Math.max(0,result.damage-activeShields),activeShields,hp:target.hp});
+    openResponse([card],()=>{useResponse(card);reductions[target.id]=2;closeModal();renderAll();onComplete();},onComplete,{attacker,defenders:[target],damage:result.damage,effectiveDamage:Math.max(0,result.damage-activeShields),activeShields,hp:target.hp});
   }
 
   function planSplashDamage(attacker,target,weapon,result,reductions={}) {
@@ -4010,7 +4040,7 @@
       return total+(remainingHp<=2?(target.vp||D.rules.garrison?.defeatVp||2):0);
     },0);
     openResponse(legalCards,card=>resolvePostCombat(card,attacker,defender,responseWindow.role,continueQueue,responders),continueQueue,{
-      canAttack,attackerAlive:attacker.zone==="board",attackerHp:attacker.hp,attackerVp:attacker.vp||0,
+      attacker,defenders:[defender,...(attacker.lastAoeTargets||[])],inspectUnits:responders,canAttack,attackerAlive:attacker.zone==="board",attackerHp:attacker.hp,attackerVp:attacker.vp||0,
       sacrificialTargets:sacrificialTargets.length,sacrificialKillVp
     });
   }
@@ -4340,7 +4370,7 @@
       addLog(`${unit.name} Rescue Garrison สำเร็จ — +${D.rules.rescue.vp} VP`);
       const continueResponses=()=>{const next=()=>offerEscapeFromSide7(unit,()=>offerRescueMechanics(unit,()=>offerHackingSystem(unit,onComplete)));if((unit.originalId||unit.id)==="torohachi")uniSupply(unit,next);else next();};
       const rescueCards=["shield-recovery","logistics-relay"].filter(id=>factionHasTactic(unit.team,id)&&inHand(unit.team,id)&&!isUsed(id,unit.team)).map(id=>getTactic(id,unit.team));
-      if(rescueCards.length&&!state.activation.tacticUsed[unit.team])openResponse(rescueCards,card=>{useResponse(card);if(card.id==="shield-recovery")grantUpgrade(unit,"shield",1);else grantUpgrade(unit,"speed",1);closeModal();renderAll();continueResponses();},continueResponses);
+      if(rescueCards.length&&!state.activation.tacticUsed[unit.team])openResponse(rescueCards,card=>{useResponse(card);if(card.id==="shield-recovery")grantUpgrade(unit,"shield",1);else grantUpgrade(unit,"speed",1);closeModal();renderAll();continueResponses();},continueResponses,{inspectUnits:[unit]});
       else continueResponses();
       renderAll();
     };
@@ -4570,6 +4600,27 @@
     modal.classList.add("show");lockResolutionModal(modal);modal.querySelector(".modal-close").addEventListener("click",()=>apply(null));modal.querySelectorAll("[data-upgrade-choice]").forEach(button=>button.addEventListener("click",()=>apply(button.dataset.upgradeChoice)));modal.querySelector("#skip-upgrade-destroy").addEventListener("click",()=>apply(null));
   }
 
+  function responseStatusHtml(context={},pending=null,owner=null) {
+    const en=globalThis.GA_I18N?.language==="en";
+    const label=(th,english)=>en?english:th;
+    const safe=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+    const board=(state?.units||[]).filter(u=>u.zone==="board"||u.zone==="deploying");
+    const attacker=context.attacker||pending?.attacker;
+    const defenders=context.defenders||[pending?.defender].filter(Boolean);
+    const related=[attacker,...defenders,...(context.inspectUnits||[])].filter(u=>u&&board.includes(u));
+    const ordered=[...new Set([...related,...board])];
+    if(!ordered.length)return "";
+    const row=u=>{
+      const shield=Math.max(0,u.upgrades?.shield||0),down=Math.min(shield,Math.max(0,u.inactiveShields||0));
+      const effects=unitMapEffects(u).filter(e=>!["shield","shield-inactive","speed","strength"].includes(e.type));
+      const role=u===attacker?label("ผู้โจมตี","ATTACKER"):defenders.includes(u)?label("ผู้ป้องกัน","DEFENDER"):u.team===owner?label("ฝ่ายเรา","ALLY"):label("ศัตรู","ENEMY");
+      const upgrades=shield+(u.upgrades?.speed||0)+(u.upgrades?.strength||0);
+      return `<div class="response-unit-status"><div class="response-unit-heading"><img src="${safe(u.icon)}" alt=""><div><small>${role}</small><strong>${safe(u.name)}${u.copyNumber?` #${u.copyNumber}`:""}</strong></div><span>HP ${u.hp}/${u.maxHp} · ${label("พลังงาน","Energy")} ${u.energy}</span></div><div class="response-upgrades"><span>Shield ×${shield-down}</span><span>${label("Shield (คว่ำ)","Shield (face down)")} ×${down}</span><span>Speed ×${u.upgrades?.speed||0}</span><span>Strength ×${u.upgrades?.strength||0}</span>${!upgrades?`<b>${label("ไม่มีอัปเกรด","NO UPGRADES")}</b>`:""}</div><div class="response-debuffs">${label("สถานะ","STATUS")}: ${effects.length?effects.map(e=>safe(e.text||e.title||e.type)).join(" · "):label("ไม่มี","None")}</div></div>`;
+    };
+    const primary=[...new Set(related)],others=ordered.filter(u=>!primary.includes(u));
+    return `<section class="response-inspection" aria-label="${label("สถานะยูนิต","Unit status")}"><strong>${label("สถานะยูนิตก่อนตัดสินใจ","UNIT STATUS BEFORE RESPONSE")}</strong>${primary.map(row).join("")}${others.length?`<details ${primary.length?"":"open"}><summary>${label("ดูสถานะยูนิตอื่นบนกระดาน","Other units on the board")} (${others.length})</summary>${others.map(row).join("")}</details>`:""}</section>`;
+  }
+
   function openResponse(cards,onPlay,onSkip=closeModal,decisionContext={}) {
     cards=cards.filter(c=>!uniCombatBlocked(tacticOwner(c)));if(!cards.length){onSkip();return;}
     const aiCards=cards.filter(card=>isAiTeam(tacticOwner(card)));
@@ -4594,7 +4645,7 @@
     const modal=ensureModal();
     let selected=cards[0];
     const render=()=>{
-      modal.innerHTML=`<div class="modal-card tactic-confirm-modal"><span class="eyebrow">RESPONSE WINDOW // ${teamName(tacticOwner(selected))}</span><h2>ตรวจการ์ดก่อนยืนยัน</h2>${cards.length>1?`<div class="response-picker">${cards.map(card=>`<button class="${card.id===selected.id?"selected":""}" data-response-preview="${card.id}">${card.name}</button>`).join("")}</div>`:""}<div class="tactic-confirm-layout"><img class="modal-card-image" src="${globalThis.GA_I18N?.cardPath(selected.card)||selected.card}" alt="${selected.name}"><div><h3>${selected.name}</h3><p>${globalThis.GA_I18N?.language === "en" ? (selected.textEn || selected.text) : selected.text}${englishCardText(selected)}</p><div class="modal-actions"><button class="primary-btn" id="confirm-response">Confirm ใช้ Response</button><button class="action-btn" id="skip-response">ไม่ใช้ Response <span>SKIP</span></button></div></div></div></div>`;
+      modal.innerHTML=`<div class="modal-card tactic-confirm-modal"><span class="eyebrow">RESPONSE WINDOW // ${teamName(tacticOwner(selected))}</span><h2>ตรวจการ์ดก่อนยืนยัน</h2>${cards.length>1?`<div class="response-picker">${cards.map(card=>`<button class="${card.id===selected.id?"selected":""}" data-response-preview="${card.id}">${card.name}</button>`).join("")}</div>`:""}<div class="tactic-confirm-layout"><img class="modal-card-image" src="${globalThis.GA_I18N?.cardPath(selected.card)||selected.card}" alt="${selected.name}"><div><h3>${selected.name}</h3><p>${globalThis.GA_I18N?.language === "en" ? (selected.textEn || selected.text) : selected.text}${englishCardText(selected)}</p>${responseStatusHtml(decisionContext,pendingAttack,tacticOwner(selected))}<div class="modal-actions"><button class="primary-btn" id="confirm-response">Confirm ใช้ Response</button><button class="action-btn" id="skip-response">ไม่ใช้ Response <span>SKIP</span></button></div></div></div></div>`;
       modal.classList.add("show");lockResponseModal(modal);
       modal.querySelectorAll("[data-response-preview]").forEach(btn=>btn.addEventListener("click",()=>{selected=cards.find(card=>card.id===btn.dataset.responsePreview)||selected;render();}));
       modal.querySelector("#confirm-response").addEventListener("click",()=>onPlay(selected));
@@ -5092,6 +5143,7 @@
   });
   const refreshContextPosition=()=>{if(state?.status==="playing"&&menuOpen)positionCommandMenu();};
   window.addEventListener("resize",refreshContextPosition,{passive:true});
+  window.addEventListener("scroll",refreshContextPosition,{passive:true});
   window.visualViewport?.addEventListener("resize",refreshContextPosition,{passive:true});
   window.visualViewport?.addEventListener("scroll",refreshContextPosition,{passive:true});
   if(window.ResizeObserver){const observer=new ResizeObserver(refreshContextPosition);observer.observe($("#command-dock"));}
@@ -5105,7 +5157,7 @@
     const lockedModal=$("#game-modal.show[data-modal-lock='true'],#dice-roll-overlay.show[data-modal-lock='true']");
     if(lockedModal){
       if(event.key==="Tab"){
-        const focusable=[...lockedModal.querySelectorAll("button:not([disabled]),[href],[tabindex]:not([tabindex='-1'])")].filter(node=>!node.inert&&node.offsetParent!==null);
+        const focusable=[...lockedModal.querySelectorAll("button:not([disabled]),[href],summary,[tabindex]:not([tabindex='-1'])")].filter(node=>!node.inert&&node.offsetParent!==null);
         if(focusable.length){const first=focusable[0],last=focusable[focusable.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}
         return;
       }

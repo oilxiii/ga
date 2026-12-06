@@ -2977,3 +2977,45 @@ html[lang=en] .modal-card p,html[lang=en] .rules-list li{overflow-wrap:anywhere;
 .ct-unit-en-tag.roll,.ct-unit-en-tag.ongoing{background:#23764c}
 .ct-unit-en-tag.command{background:#304a86}.ct-unit-en-tag.response{background:#ae491b}
 .ct-unit-en-ability{font-size:1.9cqw}
+
+/* Beta15.7.8: navigation stays reachable and Response inspection is read-only. */
+.command-dock .command-nav { position:sticky; top:0; z-index:4; background:#102e47; border-color:#75c9ef; color:#fff; }
+.command-dock.context-narrow.context-has-nav:not(.context-selecting) .unit-command-menu { order:0; }
+.command-dock.context-narrow.context-has-nav:not(.context-selecting) .unit-status-panel { order:1; }
+.response-inspection { display:grid; gap:6px; margin:10px 0; padding:8px; border:1px solid #3b7191; background:#071522; font-size:.75rem; text-align:left; overflow-wrap:anywhere; }
+.response-inspection>strong,.response-inspection summary { color:#9cddff; font-weight:800; }
+.response-inspection summary { cursor:pointer; padding:5px 0; }
+.response-unit-status { border:1px solid #31536b; padding:6px; margin:3px 0; }
+.response-unit-heading { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.response-unit-heading img { width:28px; height:28px; object-fit:cover; border-radius:50%; }
+.response-unit-heading>div { flex:1; min-width:80px; display:grid; }
+.response-unit-heading small { color:#94b9d0; font-size:.65rem; }
+.response-unit-heading>span { color:#ffd76b; }
+.response-upgrades { display:flex; flex-wrap:wrap; gap:3px; margin-top:5px; }
+.response-upgrades span,.response-upgrades b { padding:2px 4px; border:1px solid #31536b; }
+.response-upgrades b { color:#ffd76b; }
+.response-debuffs { color:#e9b2bc; margin-top:4px; }
+.engaged-persistent-badge text { font-size:7px; }
+
+/* Beta15.7.9: constrain floating commands to the battlefield; never cover Tactics. */
+.battlefield-body { position:relative; }
+.command-dock { position:absolute; }
+
+/* Beta15.7.10: build label on the ground below the three title mecha. */
+.title-version {
+  position: absolute; z-index: 10; left: 50%; bottom: .9%;
+  transform: translateX(-50%);
+  padding: .12em .65em; border-radius: 2px;
+  background: rgba(0, 4, 13, .68); color: #eef7ff;
+  font: 800 clamp(8px, 1.55vh, 15px)/1.25 monospace;
+  font-size: clamp(8px, 1.55dvh, 15px);
+  letter-spacing: .055em; text-shadow: 0 1px 2px #000;
+  white-space: nowrap; pointer-events: none; user-select: none;
+}
+.title-stage:has(.faction-select.show) .title-version,
+.title-stage:has(.scenario-select.show) .title-version,
+.title-screen.leaving .title-version { visibility: hidden; }
+
+/* Beta15.7.11: preserve Custom Tactic position during deck edits and image loading. */
+.ct-body:has(.ct-tactic-grid){overflow-anchor:none;scroll-behavior:auto}
+.ct-tactic-grid .ct-preview img{aspect-ratio:5 / 7;height:auto;object-fit:contain}
