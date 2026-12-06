@@ -3019,3 +3019,19 @@ html[lang=en] .modal-card p,html[lang=en] .rules-list li{overflow-wrap:anywhere;
 /* Beta15.7.11: preserve Custom Tactic position during deck edits and image loading. */
 .ct-body:has(.ct-tactic-grid){overflow-anchor:none;scroll-behavior:auto}
 .ct-tactic-grid .ct-preview img{aspect-ratio:5 / 7;height:auto;object-fit:contain}
+
+/* Beta15.7.12: compact, translucent mobile commands without hiding Unit Status. */
+.command-dock .command-item[data-menu-action="end"] > span { flex:0 0 auto; white-space:nowrap; overflow-wrap:normal; word-break:normal; }
+.command-dock .command-item small { min-width:0; overflow-wrap:break-word; }
+.command-dock.context-compact { background:rgba(6,17,29,.88); box-shadow:0 5px 16px #0007; }
+/* Use one translucent layer, rather than stacking two opaque backgrounds. */
+.command-dock.context-compact .unit-command-menu:not(.char-kick-menu),
+.command-dock.context-compact .unit-status-panel { background:transparent; }
+.command-dock.context-compact .unit-command-menu.char-kick-menu { background:rgba(105,8,24,.60); }
+.command-dock.context-compact.context-narrow:not(.context-selecting) .unit-command-menu { order:0; }
+.command-dock.context-compact.context-narrow:not(.context-selecting) .unit-status-panel { order:1; }
+.command-dock.context-compact .command-caption { gap:5px; padding:4px 5px 6px; letter-spacing:.07em; }
+.command-dock.context-compact .command-item { min-height:44px; padding:5px 6px; }
+.command-dock.context-compact .command-item > span { min-width:0; overflow-wrap:break-word; }
+.command-dock.context-compact .command-item[data-menu-action="end"] > span { white-space:nowrap; overflow-wrap:normal; }
+.command-dock.context-compact .command-item small { line-height:1.2; }

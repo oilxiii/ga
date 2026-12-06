@@ -117,7 +117,7 @@
     },
     {
       id: "red-comet-zaku", team: "rival", name: "Char’s Zaku II [Red Comet]", model: "MS-06S", role: "The Red Comet",
-      hp: 12, vp: 7, tl: 2, card: "assets/cards/units/st01/unit-red-comet-zaku.jpg", portrait: "right", weaponBadge: "AXE",
+      hp: 12, vp: 7, tl: 2, card: "assets/cards/units/st01/unit-red-comet-zaku.jpg", portrait: "right", weaponBadge: "BZK",
       icon: "assets/icons/icon-red-comet-zaku.png",
       weapons: [
         { id: "red-comet-heat-hawk", name: "Heat Hawk", timeline: 2, range: 1, strength: 4, critical: "fracture", criticalTiming: "afterCombatDamage" },

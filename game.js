@@ -2236,20 +2236,21 @@
   }
 
   // Viewport-relative context menu. Its layout never changes board geometry.
-  function contextMenuPosition(view, anchor, size, selecting=false) {
+  function contextMenuPosition(view, anchor, size, selecting=false, preferSide=false) {
     const margin=8,gap=10;
     const left=view.left+margin, top=view.top+margin;
     const right=view.left+view.width-margin, bottom=view.top+view.height-margin;
     const clamp=(n,min,max)=>Math.max(min,Math.min(n,Math.max(min,max)));
     const x=clamp(anchor.x,left,right), y=clamp(anchor.y,top,bottom);
+    const sideX=x>view.left+view.width/2?left:Math.max(left,right-size.width);
     if(selecting){
       // Targeting controls stay at the opposite vertical edge of the original tap.
-      return {x:clamp(x-size.width/2,left,right-size.width),y:y>view.top+view.height/2?top:Math.max(top,bottom-size.height)};
+      return {x:preferSide?sideX:clamp(x-size.width/2,left,right-size.width),y:y>view.top+view.height/2?top:Math.max(top,bottom-size.height)};
     }
     const below=y+gap, above=y-gap-size.height;
     const nextY=below+size.height<=bottom?below:above>=top?above:clamp(below,top,bottom-size.height);
     const nextX=x+gap+size.width<=right?x+gap:x-gap-size.width>=left?x-gap-size.width:clamp(x-size.width/2,left,right-size.width);
-    return {x:nextX,y:nextY};
+    return {x:preferSide?sideX:nextX,y:nextY};
   }
 
   // Keep the menu inside the battlefield, not over the Tactic hand. When only
@@ -2259,6 +2260,16 @@
     const top=Math.max(view.top,board.top),bottom=Math.min(view.top+view.height,board.top+board.height);
     const fitsX=right-left>=size.width+16, fitsY=bottom-top>=size.height+16;
     return {left:fitsX?left:board.left,top:fitsY?top:board.top,width:fitsX?right-left:board.width,height:fitsY?bottom-top:board.height};
+  }
+
+  // Compact touch-sized dock leaves the rest of the battlefield visible.
+  // Keep both panels in the same scrollable dock, without a separate tab.
+  function contextDockLimits(view,board,selecting=false) {
+    const compact=view.width<=720||(view.width<=1000&&view.height<=500);
+    const width=Math.max(1,Math.min(selecting?260:430,view.width-16,board.width-16,compact?Math.floor(view.width*.65):Infinity));
+    const heightLimit=selecting?Math.max(100,view.height*.40):compact?view.height*.56:view.height-16;
+    const maxHeight=Math.max(1,Math.min(board.height-16,view.height-16,heightLimit));
+    return {compact,width,maxHeight};
   }
 
   function positionCommandMenu(unit=modeUnit()) {
@@ -2285,17 +2296,17 @@
       contextAnchor.boardY=contextAnchor.y-board.top;
     }
     const anchor={x:board.left+contextAnchor.boardX,y:board.top+contextAnchor.boardY};
+    const {compact,width,maxHeight}=contextDockLimits(view,board,!!selecting);
     dock.classList.toggle("context-selecting",!!selecting);
-    dock.classList.toggle("context-narrow",!selecting&&view.width<360);
+    dock.classList.toggle("context-compact",compact);
+    dock.classList.toggle("context-narrow",!selecting&&width<360);
     dock.classList.toggle("context-has-nav",!!menu.querySelector(".command-nav"));
-    const width=Math.max(1,Math.min(selecting?260:430,view.width-16,board.width-16));
-    const maxHeight=Math.max(1,Math.min(board.height-16,selecting?Math.min(view.height-16,Math.max(100,view.height*.40)):view.height-16));
     dock.style.width=`${width}px`;
     dock.style.maxHeight=`${maxHeight}px`;
     const box=dock.getBoundingClientRect();
     const size={width:box.width,height:box.height};
     const area=contextBoardView(view,board,size);
-    const pos=contextMenuPosition(area,anchor,size,!!selecting);
+    const pos=contextMenuPosition(area,anchor,size,!!selecting,compact);
     dock.style.left=`${pos.x-board.left}px`;
     dock.style.top=`${pos.y-board.top}px`;
   }
