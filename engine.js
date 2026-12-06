@@ -44,44 +44,44 @@
     return Math.max(Math.abs(ac.x - bc.x), Math.abs(ac.y - bc.y), Math.abs(ac.z - bc.z));
   }
 
-  function cubeRound(c) {
-    let rx = Math.round(c.x), ry = Math.round(c.y), rz = Math.round(c.z);
-    const dx = Math.abs(rx - c.x), dy = Math.abs(ry - c.y), dz = Math.abs(rz - c.z);
-    if (dx > dy && dx > dz) rx = -ry - rz;
-    else if (dy > dz) ry = -rx - rz;
-    else rz = -rx - ry;
-    return { x: rx, y: ry, z: rz };
-  }
-
-  function lineNudged(a, b, sign = 1) {
-    const n = distance(a, b);
-    const a0 = oddqToCube(a.q, a.r), b0 = oddqToCube(b.q, b.r);
-    // A microscopic cube-coordinate nudge resolves the exact "between two hexes" case.
-    // Trying both signs gives the two legal sight-lines; the attacker may use either clear one.
-    const eps = 1e-6 * sign;
-    const ac = { x:a0.x+eps, y:a0.y+eps, z:a0.z-2*eps };
-    const bc = { x:b0.x+eps, y:b0.y+eps, z:b0.z-2*eps };
-    const result = [];
-    for (let i = 0; i <= n; i++) {
-      const t = n === 0 ? 0 : i / n;
-      const cube = cubeRound({
-        x: ac.x + (bc.x - ac.x) * t,
-        y: ac.y + (bc.y - ac.y) * t,
-        z: ac.z + (bc.z - ac.z) * t
-      });
-      const [q, r] = cubeToOddq(cube);
-      result.push({ q, r });
-    }
-    return result;
-  }
-
-  function line(a, b) { return lineNudged(a,b,1); }
-
+  // Flat-top odd-q hexes in exact scaled coordinates: center (3q, 2r+parity),
+  // vertices (+/-2,0), (+/-1,+/-1). The three strip constraints describe
+  // the entire polygon, not just samples at integer cube distances.
+  const sightCache=new Map();
   function lineVariants(a,b) {
-    const first=lineNudged(a,b,1), second=lineNudged(a,b,-1);
-    const signature=path=>path.map(hex=>key(hex.q,hex.r)).join("|");
-    return signature(first)===signature(second)?[first]:[first,second];
+    const cacheKey=`${a.q},${a.r}:${b.q},${b.r}`;
+    if(sightCache.has(cacheKey))return sightCache.get(cacheKey);
+    if(a.q===b.q&&a.r===b.r)return [[{q:a.q,r:a.r}]];
+    const x0=3*a.q,y0=2*a.r+(a.q&1),dx=3*b.q-x0,dy=2*b.r+(b.q&1)-y0;
+    const eps=1e-10, intervals=[];
+    for(let q=Math.min(a.q,b.q)-1;q<=Math.max(a.q,b.q)+1;q++){
+      for(let r=Math.min(a.r,b.r)-1;r<=Math.max(a.r,b.r)+1;r++){
+        const x=x0-3*q,y=y0-2*r-(q&1);
+        let lo=0,hi=1;
+        for(const [v,d,limit] of [[y,dy,1],[x+y,dx+dy,2],[x-y,dx-dy,2]]){
+          if(!d){if(Math.abs(v)>limit){lo=1;hi=0;break;}continue;}
+          const t1=(-limit-v)/d,t2=(limit-v)/d;
+          lo=Math.max(lo,Math.min(t1,t2));hi=Math.min(hi,Math.max(t1,t2));
+          if(hi-lo<=eps)break;
+        }
+        // A single vertex contact has zero length; it is not a crossed hex.
+        if(hi-lo>eps)intervals.push({lo,hi,hex:{q,r}});
+      }
+    }
+    intervals.sort((a,b)=>a.lo-b.lo||a.hi-b.hi||a.hex.q-b.hex.q||a.hex.r-b.hex.r);
+    const groups=[];
+    for(const hit of intervals){
+      const last=groups[groups.length-1];
+      // Positive-length intervals coincide ONLY on a shared edge. The attacker
+      // may choose either hex independently for each such interval (FAQ Q.3).
+      if(last&&Math.abs(hit.lo-last.lo)<eps&&Math.abs(hit.hi-last.hi)<eps)last.hexes.push(hit.hex);
+      else groups.push({lo:hit.lo,hi:hit.hi,hexes:[hit.hex]});
+    }
+    let paths=[[]];for(const group of groups)paths=paths.flatMap(path=>group.hexes.map(hex=>[...path,hex]));
+    if(sightCache.size>=4096)sightCache.delete(sightCache.keys().next().value);
+    sightCache.set(cacheKey,paths);return paths;
   }
+  function line(a,b){return lineVariants(a,b)[0]||[];}
 
   function elevationAt(state, q, r) {
     return state.board[key(q, r)]?.elevation ?? 0;
@@ -98,6 +98,30 @@
   function garrisonAt(state, q, r) {
     return state.garrisons?.find(garrison => garrison.q === q && garrison.r === r) || null;
   }
+
+  // RWS are independent battlefield entities; never enter state.units or Timeline.
+  function rwsAt(state,q,r){return (state.rws||[]).find(x=>x.zone==="board"&&x.q===q&&x.r===r)||null;}
+  function deployedRws(state,team=null){return (state.rws||[]).filter(x=>x.zone==="board"&&(team===null||x.team===team));}
+  function ownRws(state,unit){return (state.rws||[]).find(x=>x.ownerId===unit.id&&x.team===unit.team)||null;}
+  // Unit landing hexes may contain collectibles; RWS Empty Hex may not contain any token.
+  function unitLandingHex(state,q,r){return inBounds(q,r)&&!unitAt(state,q,r)&&!garrisonAt(state,q,r)&&!baseAt(q,r)&&!rwsAt(state,q,r)&&!state.units.some(u=>u.zone==="deploying"&&u.q===q&&u.r===r);}
+  function featureTokenAt(state,q,r){return [...(state.objectives||[]).filter(o=>!o.carrierId),...(state.energy||[]),...(state.upgrades||[])].some(t=>t.q===q&&t.r===r);}
+  function emptyHex(state,q,r){return unitLandingHex(state,q,r)&&!featureTokenAt(state,q,r);}
+  function rwsDestinations(state,owner,rws=ownRws(state,owner),global=false){
+    if(!rws||(!global&&owner?.zone!=="board"))return [];
+    return Object.values(state.board).filter(h=>emptyHex(state,h.q,h.r)&&(global||(distance(owner,h)<=rws.range&&hasLineOfSight(state,owner,h))));
+  }
+  function placeRws(state,rws,q,r){if(!rws||!emptyHex(state,q,r))return false;rws.q=q;rws.r=r;rws.zone="board";rws.hp=1;return true;}
+  function returnRws(rws){if(!rws)return false;rws.zone="supply";rws.q=null;rws.r=null;rws.hp=rws.maxHp;return true;}
+  function defeatRws(state,rws){if(!rws||rws.zone!=="board"||rws.hp>0)return false;const side=rws.team==="fed"?"zeon":"fed";state.vp[side]+=rws.vp;returnRws(rws);return true;}
+  function allEnemies(state,source){return [...livingEnemies(state,source),...(state.garrisons||[]).filter(g=>g.team!==source.team),...deployedRws(state).filter(r=>r.team!==source.team)];}
+  function adjacentRws(state,team,target,type=null){return deployedRws(state,team).filter(r=>(!type||r.rwsType===type)&&distance(r,target)===1);}
+  function blockingBitReduction(state,attacker,target){return attacker?.team!==target?.team?adjacentRws(state,target.team,target,"bit-stave").length:0;}
+  function challengePairs(state,defenders,team,onlyAerial=false){
+    const candidates=state.units.filter(u=>u.team===team&&u.zone==="board"&&!defenders.includes(u)&&(!onlyAerial||u.rwsType==="bit-stave"));
+    return candidates.flatMap(unit=>defenders.filter(d=>d.team===team&&(d.weapons?d.zone==="board":d.entityType==="rws"?d.zone==="board":state.garrisons.includes(d))&&distance(unit,d)<=2&&hasLineOfSight(state,unit,d)&&!baseAt(unit.q,unit.r)&&(!d.weapons?!featureTokenAt(state,unit.q,unit.r):true)).map(defender=>({unit,defender})));
+  }
+  function swapChallenge(unit,defender){const q=unit.q,r=unit.r;unit.q=defender.q;unit.r=defender.r;defender.q=q;defender.r=r;}
 
   function baseAt(q, r) {
     return DATA.map.featureCoordinates.bases.find(base => base.q === q && base.r === r) || null;
@@ -150,19 +174,12 @@
     return lineOfSightDetails(state,attacker,target,options).clear;
   }
 
-  // Twin Buster Rifle does not use normal LOS. Units, Garrisons, Bases and
-  // terrain at or below Wing Zero's firing elevation never block it. The beam
-  // is stopped only when the target is BEHIND an intervening terrain hex that
-  // is strictly higher than Wing Zero. A target standing on that higher hex is
-  // still hit because the endpoint itself is never treated as a blocker.
-  function hasTwinBusterLine(state, attacker, target) {
+  // Core Rules pp.20,25: all SP/AoE attacks use normal terrain and enemy
+  // structure LOS, but ignore intervening Units and Garrisons. Keep the legacy
+  // helper name for the shared human/AI callers. A weapon can explicitly ignore LOS.
+  function hasTwinBusterLine(state, attacker, target, weapon=null) {
     if (!attacker || !target) return false;
-    if (distance(attacker,target) <= 1) return true;
-    const firingElevation = elevationAt(state, attacker.q, attacker.r);
-    const inspectPath = path => !path.slice(1,-1).some(hex =>
-      !inBounds(hex.q,hex.r) || elevationAt(state,hex.q,hex.r) > firingElevation
-    );
-    return lineVariants(attacker,target).some(inspectPath);
+    return !!weapon?.ignoreLos || hasLineOfSight(state, attacker, target, {ignorePieces:true});
   }
 
   function engagedEnemies(state, unit) {
@@ -184,16 +201,82 @@
   }
 
   function engagedTargets(state, unit) {
-    if(unit?.id==="eva-01")return [];
+    if((unit?.originalId||unit?.id)==="eva-01")return [];
     return [...engagedEnemies(state, unit), ...engagedGarrisons(state, unit)];
   }
 
+  function hasHover(unit){return !!(unit?.hover||unit?.temporaryHover||["wing-zero-ew","gundam-epyon"].includes(unit?.originalId||unit?.id)||((unit?.originalId||unit?.id)==="delta-plus"&&(unit.upgrades?.speed||0)>0));}
+  function upgradeCriticalDamage(attacker,weapon){
+    if(weapon.critical==="unicornUpgradeDamage")return Math.min(4,Object.values(attacker.upgrades||{}).reduce((a,b)=>a+b,0));
+    if(weapon.critical==="shieldUpgradeDamage")return Math.min(4,attacker.upgrades?.shield||0);return 0;
+  }
+  function gruntEligible(attacker,defender){return (defender?.vp??DATA.rules.garrison.defeatVp)<(attacker?.vp??0);}
+  function responsesBlocked(attacker,defenders,team){return [attacker,...(defenders||[])].some(u=>u&&u.team!==team&&(u.originalId||u.id)==="unicorn-gundam");}
+  function movementBudget(state,unit,allowance,options={}){
+    return Math.max(0,allowance-(!options.ignoreEngagement&&engagedTargets(state,unit).length?1:0)-(!options.ignoreWater&&!hasHover(unit)&&terrainAt(state,unit.q,unit.r)==="water"?1:0));
+  }
+  // Validate each traversed hex from the original movement state. Passing through an
+  // allied piece is legal but ending on one is not. Jump uses the original height.
+  function pathSteps(state,unit,path,allowance,options={}){
+    const origin=path[0],at=path[path.length-1],budget=movementBudget(state,unit,allowance,options),startElevation=elevationAt(state,origin.q,origin.r);
+    let cost=0;
+    const step=(a,b)=>1+((options.ignoreElevation||hasHover(unit))?0:Math.max(0,elevationAt(state,b.q,b.r)-Math.max(elevationAt(state,a.q,a.r),startElevation>0?startElevation:0)));
+    for(let i=1;i<path.length;i++)cost+=step(path[i-1],path[i]);
+    return neighbors(at.q,at.r).flatMap(([q,r])=>{
+      const k=key(q,r);if(options.forbidden?.has(k))return [];
+      const occupant=unitAt(state,q,r),garrison=garrisonAt(state,q,r),base=baseAt(q,r);
+      const jump=startElevation>0&&elevationAt(state,q,r)<startElevation;
+      if(base&&base.team!==unit.team||!jump&&((occupant&&occupant.team!==unit.team)||(garrison&&garrison.team!==unit.team)))return [];
+      const next=cost+step(at,{q,r});if(next>budget)return [];
+      return [{q,r,cost:next,canEnd:!occupant&&!garrison&&!base&&!rwsAt(state,q,r)}];
+    });
+  }
+  function pathAdjacentTargets(path,targets){return targets.filter(t=>path.slice(1).some(h=>distance(h,t)===1));}
+  // Normal destination selection uses a cheapest legal route, not a route
+  // scored by how many enemies it passes. Keep the actual route for Responses.
+  function shortestMovementPath(state,unit,allowance,options={},destination){
+    const target=key(destination.q,destination.r),origin={q:unit.q,r:unit.r};
+    if(!reachable(state,unit,allowance,options).has(target))return null;
+    const queue=[{path:[origin],cost:0}],costs=new Map([[key(origin.q,origin.r),0]]);
+    while(queue.length){
+      queue.sort((a,b)=>a.cost-b.cost);const node=queue.shift(),at=node.path.at(-1),atKey=key(at.q,at.r);
+      if(node.cost!==costs.get(atKey))continue;
+      if(atKey===target)return node.path;
+      for(const h of pathSteps(state,unit,node.path,allowance,options)){
+        const k=key(h.q,h.r);if(costs.has(k)&&costs.get(k)<=h.cost)continue;
+        costs.set(k,h.cost);queue.push({path:[...node.path,{q:h.q,r:h.r}],cost:h.cost});
+      }
+    }
+    return null;
+  }
+  function bestMovementPath(state,unit,allowance,options={},destination=null,targets=[],positionScore=()=>0){
+    const origin={q:unit.q,r:unit.r};let frontier=[{path:[origin],cost:0}],best=null,bestScore=-Infinity;
+    const scores=new Map();const scoreAt=h=>{const k=key(h.q,h.r);if(!scores.has(k))scores.set(k,positionScore(h));return scores.get(k);};
+    const reachableDestinations=reachable(state,unit,allowance,options);
+    if(destination&&!reachableDestinations.has(key(destination.q,destination.r)))return null;
+    const budget=movementBudget(state,unit,allowance,options);
+    for(let i=0;i<budget&&frontier.length;i++){
+      const next=new Map();for(const node of frontier)for(const h of pathSteps(state,unit,node.path,allowance,options)){
+        const path=[...node.path,{q:h.q,r:h.r}];const affected=pathAdjacentTargets(path,targets);
+        const score=affected.length*35+scoreAt(h)-h.cost*.15;
+        const atDestination=!destination||(h.q===destination.q&&h.r===destination.r);
+        if(h.canEnd&&atDestination&&(!options.destinationFilter||options.destinationFilter(h))&&score>bestScore){best=path;bestScore=score;}
+        if(h.cost<budget&&(!destination||distance(h,destination)<=budget-h.cost)){
+          const k=key(h.q,h.r)+"|"+h.cost+"|"+affected.map(x=>x.id).sort().join(",");
+          if(!next.has(k))next.set(k,{path,cost:h.cost,score:score-(destination?distance(h,destination)*4:0)});
+        }
+      }frontier=[...next.values()].sort((a,b)=>b.score-a.score).slice(0,240);
+    }
+    // Beam-search fallback: reconstruct a legal shortest path using the same step rules.
+    if(!best&&destination){const queue=[[origin]],seen=new Set([key(origin.q,origin.r)]);while(queue.length){const path=queue.shift();for(const h of pathSteps(state,unit,path,allowance,options)){const k=key(h.q,h.r);if(seen.has(k))continue;seen.add(k);const candidate=[...path,{q:h.q,r:h.r}];if(h.canEnd&&h.q===destination.q&&h.r===destination.r)return candidate;queue.push(candidate);}}}
+    return best;
+  }
   function reachable(state, unit, allowance, options = {}) {
     const engagementPenalty = !options.ignoreEngagement && engagedTargets(state, unit).length ? 1 : 0;
     // Hover ignores terrain effects during movement. That includes Azure Fang's
     // "start in Water: Move -1" penalty as well as elevation climb costs.
-    const hasHover = unit?.id === "wing-zero-ew" || unit?.id === "gundam-epyon";
-    const waterPenalty = !options.ignoreWater && !hasHover && terrainAt(state,unit.q,unit.r)==="water" ? 1 : 0;
+    const hovering = hasHover(unit);
+    const waterPenalty = !options.ignoreWater && !hovering && terrainAt(state,unit.q,unit.r)==="water" ? 1 : 0;
     const effectiveAllowance = Math.max(0, allowance - engagementPenalty - waterPenalty);
     const start = key(unit.q, unit.r);
     const startElevation = elevationAt(state, unit.q, unit.r);
@@ -228,7 +311,7 @@
         if ((isEnemyUnit || isEnemyGarrison) && !jumpsOverEnemy) continue;
 
         const currentElevation = elevationAt(state, q, r);
-        const ignoresTerrainElevation = !!options.ignoreElevation || hasHover;
+        const ignoresTerrainElevation = !!options.ignoreElevation || hovering;
         // Rule (p.17, Jumping): while jumping, the unit's starting elevation remains
         // its reference height for the whole movement. Returning from lower terrain
         // to that starting elevation costs only the entered hex; extra climb cost is
@@ -243,7 +326,7 @@
 
         // A unit may pass through allied Units, Garrisons, and structures, but it may
         // never end movement in any occupied hex or on a Base.
-        const blocksEnding = !!occupant || !!garrison || !!base;
+        const blocksEnding = !!occupant || !!garrison || !!base || !!rwsAt(state,nq,nr);
         if (blocksEnding) costs.delete(nk);
         else costs.set(nk, next);
       }
@@ -307,7 +390,7 @@
     const currentElevation=elevationAt(state,target.q,target.r);
     const destinationElevation=elevationAt(state,q,r);
     if(destinationElevation>currentElevation)return {type:"collision",reason:"terrain",q,r};
-    const occupiedUnit=unitAt(state,q,r);
+    const occupiedUnit=unitAt(state,q,r)||rwsAt(state,q,r);
     const occupiedGarrison=garrisonAt(state,q,r);
     const occupiedBase=baseAt(q,r);
     if(occupiedUnit||occupiedGarrison||occupiedBase){
@@ -342,9 +425,14 @@
   function setupGame(rng = Math.random, factions = { fed:"fed", zeon:"zeon" }) {
     const selected = shuffle(DATA.mysteryPool, rng).slice(0, 9);
     const matchFactions={fed:factions.fed||"fed",zeon:factions.zeon||"zeon"};
-    const units = ["fed","zeon"].flatMap(side=>DATA.units
-      .filter(unit=>unit.team===matchFactions[side])
-      .map(unit=>({...unit,originalTeam:unit.team,team:side})))
+    const customMatch=Object.values(matchFactions).some(id=>DATA.customTeams?.[id]);
+    const units = ["fed","zeon"].flatMap(side=>{
+      const custom=DATA.customTeams?.[matchFactions[side]];
+      const roster=custom?custom.units.map(id=>DATA.units.find(u=>u.id===id)):DATA.units.filter(unit=>unit.team===matchFactions[side]);
+      return roster.map((unit,index)=>({...customMatch?JSON.parse(JSON.stringify(unit)):unit,originalTeam:unit.team,team:side,
+        ...(custom&&roster.filter(u=>u.id===unit.id).length>1?{copyNumber:roster.slice(0,index+1).filter(u=>u.id===unit.id).length}:{}),
+        ...(customMatch?{id:`${unit.id}-${side}-${index+1}`,originalId:unit.id}:matchFactions.fed===matchFactions.zeon&&["witch","unicorn"].includes(unit.team)?{id:`${unit.id}-${side}`,originalId:unit.id}:{})}));
+    })
       .map((unit, index) => ({
       ...unit,
       maxHp: unit.hp,
@@ -379,9 +467,10 @@
     }
     const upgrades = DATA.map.featureCoordinates.upgrades.map(([q,r], index) => ({ id: `up-${index+1}`, q, r, type: selected[index], revealed: false }));
     const energy = DATA.map.featureCoordinates.energy.map(([q,r], index) => ({ id: `energy-${index+1}`, q, r }));
-    const objectives = DATA.map.featureCoordinates.objectives.map(([q,r], index) => ({ id: `obj-${index+1}`, q, r, owner: null }));
+    const objectives = DATA.map.featureCoordinates.objectives.map(([q,r], index) => ({ id: `obj-${index+1}`, number:index+1, q, r, owner: null, carrierId:null, vp:DATA.map.objectiveValues?.[index]??5 }));
+    const rws=units.filter(u=>u.rwsType).map(u=>({...DATA.rwsTypes[u.rwsType],rwsType:u.rwsType,entityType:"rws",id:`rws-${u.id}-${u.team}`,ownerId:u.id,team:u.team,maxHp:1,zone:"supply",q:null,r:null}));
     const state = {
-      phase: 1, round: 1, status: "playing", board: boardData(), units, garrisons, upgrades, energy, objectives,
+      scenarioId: DATA.map.id, phase: 1, round: 1, status: "playing", board: boardData(), units, garrisons, upgrades, energy, objectives,rws,
       factions:matchFactions,
       vp: { fed: 0, zeon: 0 }, rescuedGarrisons: { fed: 0, zeon: 0 }, destroyedGarrisons: { fed: 0, zeon: 0 }, usedTactics: new Set(), hands: { fed: [], zeon: [] }, tacticDecks: { fed: [], zeon: [] }, retiredTactics: { fed: [], zeon: [] }, tacticCycles: { fed: 1, zeon: 1 },
       currentTick: 1, resolvedThisTick: new Set(), log: [], activeUnitId: null,
@@ -397,10 +486,24 @@
     return state.hands;
   }
 
+  function st01Faction(faction) { return faction==="white-devil"||faction==="rival"; }
+  function tacticCardIds(faction) {
+    const base=DATA.tacticDecks?.[faction]||DATA.tactics.filter(card=>card.team===faction).map(card=>card.id);
+    return st01Faction(faction)?[...base,...DATA.st01CommonPool]:[...base];
+  }
+  function tacticDeckSize(faction) {
+    return st01Faction(faction)?DATA.tacticDecks[faction].length+DATA.st01CommonDraw:tacticCardIds(faction).length;
+  }
+  function buildTacticDeck(faction,rng=Math.random) {
+    if(!st01Faction(faction))return shuffle(tacticCardIds(faction),rng);
+    const common=shuffle(DATA.st01CommonPool,rng).slice(0,DATA.st01CommonDraw);
+    return shuffle([...DATA.tacticDecks[faction],...common],rng);
+  }
+
   function dealTacticHand(state, team, rng = Math.random) {
     const faction=state.factions?.[team]||team;
     if (!state.tacticDecks[team].length && !state.hands[team].length && !state.retiredTactics[team].length) {
-      state.tacticDecks[team] = shuffle([...(DATA.tacticDecks?.[faction]||DATA.tactics.filter(card => card.team === faction).map(card => card.id))], rng);
+      state.tacticDecks[team] = buildTacticDeck(faction,rng);
     }
     const drawCount=state.phase===1?3:(DATA.teams[faction]?.phaseTwoTacticDraw??3);
     const drawn = state.tacticDecks[team].splice(0, drawCount);
@@ -427,11 +530,51 @@
     return unit.nextAt;
   }
 
+  // FAQ 28: snapshot the turn order before moving any tokens.
+  function timelineOrder(state,units){
+    const remaining=[...new Set(units)],ordered=[];let previous=state.lastActivatedTeam;
+    while(remaining.length){
+      const tick=Math.min(...remaining.map(u=>u.nextAt));
+      const candidates=remaining.filter(u=>u.nextAt===tick).sort((a,b)=>(a.timelineSeq??0)-(b.timelineSeq??0));
+      const u=candidates.find(u=>previous&&u.team!==previous)||candidates[0];
+      ordered.push(u);previous=u.team;remaining.splice(remaining.indexOf(u),1);
+    }
+    return ordered;
+  }
+  function advanceTimelineGroup(state,units,amount){
+    const ordered=timelineOrder(state,units);ordered.forEach(u=>advanceUnitTimeline(state,u,amount));return ordered;
+  }
+  // FAQ Q.22: reserve stacking order for a simultaneous effect, without moving
+  // any tokens yet. A defeat-prevention response must not pay a penalty.
+  function reserveDefeatOrder(state,units){
+    const ordered=timelineOrder(state,units.filter(u=>u?.weapons&&u.zone==="board"));
+    const order=new Map();if(ordered.length<2)return order;
+    for(const u of ordered){state.timelineSeqCounter=(state.timelineSeqCounter||0)+1;order.set(u,state.timelineSeqCounter);}
+    return order;
+  }
+  // Transferred Shield tokens reactivate; untouched ones keep their state.
+  function transferUpgrade(from,to,type,count=1){
+    const moved=Math.min(Math.max(0,count),from.upgrades[type]||0);
+    if(!moved)return 0;
+    if(type==='shield')from.inactiveShields=Math.max(0,(from.inactiveShields||0)-moved);
+    from.upgrades[type]-=moved;to.upgrades[type]=(to.upgrades[type]||0)+moved;
+    return moved;
+  }
+  function winnerByVp(state){return state.vp.fed===state.vp.zeon?(state.lastActivatedTeam||"zeon"):state.vp.fed>state.vp.zeon?"fed":"zeon";}
+  function rollInitialInitiative(state,rng=Math.random){
+    if(state.initialInitiative)return state.initialInitiative;
+    const firstTick=Math.min(...state.units.map(u=>u.nextAt));
+    const teams=new Set(state.units.filter(u=>u.nextAt===firstTick).map(u=>u.team));
+    if(teams.size<2)return null;
+    const rolls=[];let fed,zeon;
+    do{fed=Math.floor(rng()*10)+1;zeon=Math.floor(rng()*10)+1;rolls.push({fed,zeon});}while(fed===zeon);
+    return state.initialInitiative={winner:fed>zeon?"fed":"zeon",rolls};
+  }
   function chooseNextUnit(state) {
     const candidates = state.units.filter(unit => unit.nextAt === state.currentTick && !state.resolvedThisTick.has(unit.id));
     if (!candidates.length) return null;
-    const preferredTeam=state.lastActivatedTeam==="fed"?"zeon":state.lastActivatedTeam==="zeon"?"fed":null;
-    const dataIndex=unit=>DATA.units.findIndex(x=>x.id===unit.id);
+    const preferredTeam=state.lastActivatedTeam==="fed"?"zeon":state.lastActivatedTeam==="zeon"?"fed":(new Set(candidates.map(u=>u.team)).size>1?rollInitialInitiative(state)?.winner:null);
+    const dataIndex=unit=>DATA.units.findIndex(x=>x.id===(unit.originalId||unit.id));
     return candidates.sort((a,b)=>{
       if(a.team!==b.team&&preferredTeam){
         if(a.team===preferredTeam)return -1;
@@ -457,7 +600,7 @@
     // Engaging targets. The weapon type is unrestricted: ranged weapons remain
     // legal if their normal Range/LOS requirements are met. AoE attacks enforce
     // the same "must include an Engaging target" rule in the AoE selector.
-    const targetPool = engaged.length ? engaged : [...enemyUnits, ...enemyGarrisons];
+    const targetPool = engaged.length ? engaged : [...enemyUnits, ...enemyGarrisons, ...deployedRws(state).filter(r=>r.team!==unit.team)];
     return targetPool.filter(target => {
       if (distance(unit, target) > weapon.range) return false;
       return weapon.ignoreLos || hasLineOfSight(state, unit, target);
@@ -478,12 +621,14 @@
     const criticalEffectsActive=result.criticals>0&&!result.criticalEffectsDisabled;
     if (weapon.critical === "damage1" && criticalEffectsActive) result.damage += 1;
     if (weapon.critical === "damage2" && criticalEffectsActive) result.damage += 2;
+    if(criticalEffectsActive)result.damage+=upgradeCriticalDamage(attacker,weapon);
     if (weapon.critical === "criticalDamageUpTo4" && criticalEffectsActive) result.damage += Math.min(4,result.criticals);
     // Team/tactic effects that key off the rolled Critical result are not a printed
     // Critical Hit Effect. Disarm suppresses weapon.critical effects, but it does not
     // erase Critical results or bonuses such as GQX KIRA KIRA!.
     if (weapon.criticalOverdrivePerCrit && result.criticals>0) result.damage += result.criticals * weapon.criticalOverdrivePerCrit;
     if (weapon.flatDamageBonus) result.damage += Math.max(0, Number(weapon.flatDamageBonus)||0);
+    if(attacker.tempDamage)result.damage+=Math.max(0,attacker.tempDamage);
     result.criticalBonusDamage = 0;
     if (weapon.critical === "rescuedGarrisonDamage" && criticalEffectsActive) {
       result.criticalBonusDamage = Math.max(0, Number(state?.rescuedGarrisons?.[attacker?.team]) || 0);
@@ -497,26 +642,26 @@
   function attackStrengthBonus(state,attacker,defender,weapon){
     const defenderIsDamaged=Number.isFinite(defender?.hp)&&Number.isFinite(defender?.maxHp)&&defender.hp<defender.maxHp;
     const damageTaken=Math.max(0,(attacker.maxHp||attacker.hp)-attacker.hp);
-    const fightToEnd=attacker.id==="barbatos-lupus-rex"?(damageTaken>=12?2:damageTaken>=6?1:0):0;
-    const exploitWeakness=attacker.id==="gundam-epyon"&&(attacker.aoeExploitWeakness||(defender?.statuses&&Object.values(defender.statuses).some(Boolean)))?2:0;
+    const fightToEnd=(attacker?.originalId||attacker?.id)==="barbatos-lupus-rex"?(damageTaken>=12?2:damageTaken>=6?1:0):0;
+    const exploitWeakness=(attacker?.originalId||attacker?.id)==="gundam-epyon"&&(attacker.aoeExploitWeakness||(defender?.statuses&&Object.values(defender.statuses).some(Boolean)))?2:0;
     const heroSaber=weapon.id==="hero-beam-saber"?(attacker.heroBeamSaberBonus||0):0;
-    const heroAllies=weapon.effect==="heroAlliesStrength"?state.units.filter(unit=>unit.id!==attacker.id&&unit.team===attacker.team&&unit.zone==="board"&&distance(attacker,unit)<=3).length*2:0;
-    return attacker.upgrades.strength+attacker.tempStrength+fightToEnd+exploitWeakness+heroSaber+heroAllies+
+    const heroAllies=weapon.effect==="heroAlliesStrength"?state.units.filter(unit=>unit.id!==attacker.id&&unit.team===attacker.team&&unit.zone==="board"&&distance(attacker,unit)<=3&&hasLineOfSight(state,attacker,unit)).length*2:0;
+    return (attacker.upgrades?.strength||0)+(attacker.tempStrength||0)+(weapon.effect==="speedStrength"?(attacker.upgrades.speed||0):0)+fightToEnd+exploitWeakness+heroSaber+heroAllies+(weapon.effect==="rwsAdjacentStrength"?adjacentRws(state,attacker.team,defender).length:0)+
       Math.max(0,Number(weapon?.tacticStrengthBonus)||0)+
-      (attacker.id==="zaku-enforcer"&&defenderIsDamaged?1:0);
+      ((attacker?.originalId||attacker?.id)==="zaku-enforcer"&&defenderIsDamaged?1:0);
   }
 
   function attackAccuracy(state,attacker,defender){
     const elevationMod=Math.sign(elevationAt(state,attacker.q,attacker.r)-elevationAt(state,defender.q,defender.r));
-    const targeted=attacker.id==="guntank"&&Object.values(attacker.upgrades).reduce((a,b)=>a+b,0)>=2?1:0;
-    // Water applies -1 Accuracy to an attack involving a Unit in Water.
-    const waterMod=(terrainAt(state,attacker.q,attacker.r)==="water"||terrainAt(state,defender.q,defender.r)==="water")?-1:0;
-    return elevationMod+waterMod+targeted+(attacker.tempAccuracy||0);
+    const targeted=(attacker?.originalId||attacker?.id)==="guntank"&&Object.values(attacker.upgrades).reduce((a,b)=>a+b,0)>=2?1:0;
+    // Apply the Water Accuracy modifier independently at both endpoints.
+    const waterMod=-Number(terrainAt(state,attacker.q,attacker.r)==="water")-Number(terrainAt(state,defender.q,defender.r)==="water");
+    return elevationMod+waterMod+targeted+(attacker.tempAccuracy||0)+adjacentRws(state,attacker.team,defender,"corax").length;
   }
 
   function attackCritFloor(attacker){
     if(Number.isFinite(attacker.critFloorOverride))return attacker.critFloorOverride;
-    return attacker.critBoost||attacker.id==="wing-zero-ew"||(attacker.id==="guncannon"&&Object.values(attacker.upgrades).reduce((a,b)=>a+b,0)>=2)?7:9;
+    return attacker.critBoost||(attacker?.originalId||attacker?.id)==="wing-zero-ew"||((attacker?.originalId||attacker?.id)==="guncannon"&&Object.values(attacker.upgrades).reduce((a,b)=>a+b,0)>=2)?7:9;
   }
 
   function rollAttack(state, attacker, defender, weapon, rng = Math.random) {
@@ -528,8 +673,8 @@
     const results = dice.map(die=>classifyAttackDie(die,accuracy,critFloor));
     const disarmedPending=!!attacker.statuses.disarm;
     return summarizeAttackResult(state,attacker,defender,weapon,{
-      dice, results, accuracy, critFloor,
-      rerollEligible:attacker.id==="gundam",
+      dice, results, accuracy, critFloor, coraxAccuracy:adjacentRws(state,attacker.team,defender,"corax").length,
+      rerollEligible:(attacker?.originalId||attacker?.id)==="gundam",
       disarmed:false, disarmedPending, disarmRerolled:[], criticalEffectsDisabled:false
     });
   }
@@ -538,14 +683,14 @@
     const accuracy=attackAccuracy(state,attacker,defender);
     const critFloor=attackCritFloor(attacker);
     const results=dice.map(die=>classifyAttackDie(die,accuracy,critFloor));
-    return summarizeAttackResult(state,attacker,defender,weapon,{dice:[...dice],results,accuracy,critFloor,rerollEligible:false,disarmed:false,disarmedPending:false,disarmRerolled:[],criticalEffectsDisabled:!!options.criticalEffectsDisabled});
+    return summarizeAttackResult(state,attacker,defender,weapon,{dice:[...dice],results,accuracy,critFloor,coraxAccuracy:adjacentRws(state,attacker.team,defender,"corax").length,rerollEligible:false,disarmed:false,disarmedPending:false,disarmRerolled:[],criticalEffectsDisabled:!!options.criticalEffectsDisabled});
   }
 
   function rerollAttackPool(state,attacker,defender,weapon,result,rng=Math.random){
     if(!result?.dice?.length)return result;
     const dice=result.dice.map(()=>Math.floor(rng()*10)+1);
     const fresh=attackResultFromDice(state,attacker,defender,weapon,dice);
-    fresh.rerollEligible=attacker.id==="gundam";
+    fresh.rerollEligible=(attacker?.originalId||attacker?.id)==="gundam";
     fresh.disarmedPending=!!attacker.statuses?.disarm;
     fresh.sharedThreshold=!!result.sharedThreshold;
     fresh.poolRerolled=true;
@@ -610,6 +755,10 @@
     return true;
   }
 
+  function setCriticalDie(state,attacker,defender,weapon,result,index){
+    if(!result||!Number.isInteger(index)||index<0||index>=result.dice.length)return false;
+    result.dice[index]=10;result.results[index]="critical";summarizeAttackResult(state,attacker,defender,weapon,result);return true;
+  }
   function addAttackDice(state,attacker,defender,weapon,result,count,rng=Math.random){
     for(let index=0;index<count;index++){
       const die=Math.floor(rng()*10)+1;
@@ -684,8 +833,18 @@
     return state.rescuedGarrisons[unit.team];
   }
 
+  function supplyScenario(state){return state?.scenarioId==="azure-fang";}
+  function objectiveVp(objective){return objective?.vp??5;}
+  function carriedObjective(state,unit){return supplyScenario(state)&&unit?state.objectives.find(o=>o.carrierId===unit.id&&o.owner===unit.team)||null:null;}
+  function syncObjective(state,unit){const o=carriedObjective(state,unit);if(o){o.q=unit.q;o.r=unit.r;}return o;}
+  function dropObjective(state,unit,position=unit){const o=carriedObjective(state,unit);if(!o)return null;o.carrierId=null;o.owner=null;o.q=position.q;o.r=position.r;state.log.unshift(`${unit.name} DROPPED OBJECTIVE ${o.number??o.id}`);return o;}
+  function canCaptureObjective(state,unit,o){return !!(unit&&o&&(!supplyScenario(state)||(unit.zone==="board"&&!unit.entityType&&!carriedObjective(state,unit)&&o.owner!==unit.team)));}
+  function captureObjective(state,unit,o){if(!canCaptureObjective(state,unit,o))return false;o.owner=unit.team;if(supplyScenario(state)){o.carrierId=unit.id;o.q=unit.q;o.r=unit.r;}return true;}
+  function objectiveCandidates(state,unit,center=unit){return (state.objectives||[]).filter(o=>distance(center,o)<=1&&(!supplyScenario(state)||canCaptureObjective(state,unit,o)&&(!o.carrierId||o.carrierId===center.id)));}
+  function pickupObjective(state,unit){if(!supplyScenario(state)||unit.zone!=="board"||carriedObjective(state,unit))return null;const o=state.objectives.find(o=>!o.carrierId&&o.q===unit.q&&o.r===unit.r);if(!o||!captureObjective(state,unit,o))return null;state.log.unshift(`${unit.name} PICKED UP OBJECTIVE ${o.number??o.id}`);return o;}
   function contestObjectives(state, unit) {
     if (!unit || unit.zone !== "board") return [];
+    if(supplyScenario(state))return [];
     return state.objectives.filter(objective=>distance(unit,objective)<=1).map(objective=>{
       const nearby=state.units.filter(candidate=>candidate.zone==="board"&&distance(candidate,objective)<=1);
       const friendly=nearby.filter(candidate=>candidate.team===unit.team).length;
@@ -701,21 +860,25 @@
     });
   }
 
-  function defeatUnit(state, unit, byTeam) {
+  function defeatUnit(state, unit, byTeam, penaltyOrder=null) {
     if (unit.hp > 0) return false;
+    if(unit.entityType==="rws")return defeatRws(state,unit);
+    const remote=ownRws(state,unit);if(remote&&remote.zone==="board"&&remote.hp>0)returnRws(remote);
     state.vp[byTeam] += unit.vp;
     const faction=state.factions?.[byTeam]||byTeam;
     state.log.unshift(`${unit.name} ถูกทำลาย — ${DATA.teams[faction].short} +${unit.vp} VP`);
+    dropObjective(state,unit);
     unit.zone = "reserve";
     unit.q = null; unit.r = null;
     unit.hp = unit.maxHp;
     unit.statuses = { slow: false, fracture: false, disarm: false };
-    if(unit.id==="eva-01"&&unit.berserkActive){
+    if((unit?.originalId||unit?.id)==="eva-01"&&unit.berserkActive){
       unit.upgrades={shield:0,speed:0,strength:0};
       unit.inactiveShields=0;
       unit.berserkActive=false;
     }
     advanceUnitTimeline(state,unit,2);
+    if(penaltyOrder?.has(unit))unit.timelineSeq=penaltyOrder.get(unit);
     return true;
   }
 
@@ -725,18 +888,17 @@
     unit.q = base.q;
     unit.r = base.r;
     unit.hasDeployed = true;
-    if(unit.id==="mazinger-z")unit.upgrades.shield=(unit.upgrades.shield||0)+1;
+    if((unit?.originalId||unit?.id)==="mazinger-z")unit.upgrades.shield=(unit.upgrades.shield||0)+1;
     return true;
   }
 
   function redeploy(state, unit) { return beginDeploy(state, unit); }
 
   function scoreObjectives(state) {
-    const points=DATA.rules.objective?.phaseVp ?? 5;
-    for (const objective of state.objectives) if (objective.owner) state.vp[objective.owner] += points;
+    for (const objective of state.objectives) if (objective.owner&&(!supplyScenario(state)||objective.carrierId)) state.vp[objective.owner] += objectiveVp(objective);
   }
 
-  const api = { key, fromKey, timelineSlot, inBounds, matchSidePalette, neighbors, distance, line, lineVariants, elevationAt, terrainAt, unitAt, garrisonAt, baseAt, lineOfSightDetails, hasLineOfSight, hasTwinBusterLine, engagedEnemies, engagedGarrisons, engagedTargets, reachable, pushDirectionOptions, pullDirectionOptions, forcedPushStep, shuffle, setupGame, dealTacticHand, dealTacticHands, retireTacticCard, advanceUnitTimeline, chooseNextUnit, livingEnemies, legalWeaponTargets, rollAttack, attackResultFromDice, rerollAttackPool, resolveDisarmAttack, resolveSharedDisarmAttack, rerollAttackDie, addAttackDice, reactivateShields, applyDamage, pickupAt, recordGarrisonRescue, contestObjectives, defeatUnit, beginDeploy, redeploy, scoreObjectives };
+  const api = { unitLandingHex, rollInitialInitiative, supplyScenario, objectiveVp, carriedObjective, syncObjective, dropObjective, canCaptureObjective, captureObjective, objectiveCandidates, pickupObjective, attackStrengthBonus, hasHover, upgradeCriticalDamage, gruntEligible, responsesBlocked, movementBudget, pathSteps, pathAdjacentTargets, shortestMovementPath, bestMovementPath, attackAccuracy, rwsAt, deployedRws, ownRws, emptyHex, rwsDestinations, placeRws, returnRws, defeatRws, allEnemies, adjacentRws, blockingBitReduction, challengePairs, swapChallenge, setCriticalDie, key, fromKey, timelineSlot, inBounds, matchSidePalette, neighbors, distance, line, lineVariants, elevationAt, terrainAt, unitAt, garrisonAt, baseAt, lineOfSightDetails, hasLineOfSight, hasTwinBusterLine, engagedEnemies, engagedGarrisons, engagedTargets, reachable, pushDirectionOptions, pullDirectionOptions, forcedPushStep, shuffle, tacticCardIds, tacticDeckSize, buildTacticDeck, setupGame, dealTacticHand, dealTacticHands, retireTacticCard, advanceUnitTimeline, advanceTimelineGroup, reserveDefeatOrder, timelineOrder, transferUpgrade, winnerByVp, chooseNextUnit, livingEnemies, legalWeaponTargets, rollAttack, attackResultFromDice, rerollAttackPool, resolveDisarmAttack, resolveSharedDisarmAttack, rerollAttackDie, addAttackDice, reactivateShields, applyDamage, pickupAt, recordGarrisonRescue, contestObjectives, defeatUnit, beginDeploy, redeploy, scoreObjectives };
   root.GA_ENGINE = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

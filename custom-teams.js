@@ -1,0 +1,74 @@
+/* Custom squad catalog & storage. Preset data remains unchanged. */
+(function(root){
+'use strict';
+const D=root.GA_DATA||(typeof require==='function'?require('./data'):null);
+const KEY='ga-custom-teams-v1', DRAFT_PREFIX='ga-custom-draft-v1:', SLOT_PREFIX='ga-custom-slot-v1:', SLOT_COUNT=5, DEFAULT_ICON='assets/icons/custom-team.svg';
+const tags={
+'gundam':['The Battle Begins','Amuro Ray','Earth Federation'],'guncannon':['Rookie Artillery','Kai Shiden','Earth Federation'],'guntank':['Tanks Deploy','Hayato Kobayashi','Earth Federation'],'chars-zaku':['The Red Rival','Char Aznable','Zeon'],'zaku-line':['Line Breaker','Zeon'],'zaku-enforcer':['Enforcer','Zeon'],
+'wing-zero-ew':['Wing of Destruction','Heero Yuy','G Team'],'gundam-vidar':['Cold Justice','Vidar','Gjallarhorn'],'barbatos-lupus-rex':['Final Stand','Mikazuki Augus','Tekkadan'],'hero-gundam':['Legendary Hero','Amuro Ray','Earth Federation'],'red-comet-zaku':['Fast Encounter','Char Aznable','Zeon'],'gundam-epyon':['Crimson Cataclysm','Zechs Merquise','White Fang','OZ'],
+'aerial':['Protective Heroine','Suletta Mercury','Asticassia'],'pharact':['Silent Hunter','Elan Ceres','Asticassia'],'darilbalde':['Frontline Duelist','Guel Jeturk','Asticassia'],'unicorn-gundam':["Laplace’s Guardian",'Banagher Links','Civilian','Earth Federation','Londo Bell'],'delta-plus':['Rapid Response','Riddhe Marcenas','Earth Federation','Londo Bell'],'torohachi':['Petite Mobile Suit','Civilian','Earth Federation','Mass Produced']};
+const sig={'entrenched-position':'guntank','forward-artillery':'guncannon','last-shot-counts':'gundam','rescued-extraction':'zaku-line','iron-grip':'zaku-enforcer','crimson-execution':'red-comet-zaku','sacrificial-overload':'wing-zero-ew'};
+const trait={};
+for(const id of ['built-to-last','return-fire','rookies-momentum','lock-down','shield-recovery','federation-shield'])trait[id]='Earth Federation';
+for(const id of ['logistics-relay','exploited-chaos','shattered-formation','drive-them-back','sudden-pressure','breaking-line'])trait[id]='Zeon';
+for(const id of ['dismantle','drone-assault','interference-pattern','bit-shield'])trait[id]='Asticassia';
+for(const id of ['full-system-burn','on-site-integration','salvage-systems','special-ops','target-reacquisition'])trait[id]='Londo Bell';
+const units=D.units.filter(u=>Object.hasOwn(tags,u.id));
+const tactics=D.tactics.filter(c=>!['secret','gqx'].includes(c.team));
+const U=new Map(units.map(u=>[u.id,u])), T=new Map(tactics.map(c=>[c.id,c]));
+const isCustom=id=>/^custom-[1-5]$/.test(id||'');
+const title=id=>tags[id]?.[0]||'';
+const traits=id=>tags[id]?.slice(1)||[];
+function requirement(card){const unit=sig[card.id]||card.unitOnly;if(unit)return {kind:'signature',unit,label:title(unit)};if(trait[card.id])return {kind:'trait',label:trait[card.id]};return {kind:'universal',label:'Universal'};}
+function eligible(card,ids){const r=requirement(card);return r.kind==='universal'||(r.kind==='signature'?ids.includes(r.unit):ids.some(id=>traits(id).includes(r.label)));}
+function unitIssue(ids){if(!Array.isArray(ids)||ids.length!==3||ids.some(id=>!U.has(id)))return 'Select 3 eligible units.';if(ids.some((id,i)=>ids.indexOf(id)!==i&&!traits(id).includes('Mass Produced')))return 'Duplicate units require Mass Produced.';return '';}
+function deckIssue(ids,deck){if(!Array.isArray(deck)||deck.length!==9||new Set(deck).size!==9)return 'Select 9 different Tactic Cards.';if(deck.some(id=>!T.has(id)||!eligible(T.get(id),ids)))return 'Deck contains an ineligible card.';return '';}
+// Team names are rendered by legacy HTML templates: reject markup delimiters and control characters.
+function validName(name){return typeof name==='string'&&name.trim().length>0&&Array.from(name.trim()).length<=30&&!/[<>&"'`\u0000-\u001f\u007f]/.test(name);}
+function safeIcon(icon){return typeof icon==='string'&&icon.length<=180000&&/^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(icon);}
+function validate(team){if(!team||!validName(team.name))return 'Enter a team name (1–30 characters; no HTML punctuation).';return unitIssue(team.units)||deckIssue(team.units,team.deck)||(team.icon&&!safeIcon(team.icon)?'Invalid team icon.':'');}
+function clean(t){return {name:t.name.trim(),units:[...t.units],deck:[...t.deck],icon:t.icon||''};}
+function slotKey(i){if(!Number.isInteger(i)||i<0||i>=SLOT_COUNT)throw Error('Invalid slot');return SLOT_PREFIX+i;}
+function retained(t){if(!t||typeof t!=="object"||!Array.isArray(t.units)||!Array.isArray(t.deck))return null;return {name:typeof t.name==="string"?t.name:"",units:[...t.units],deck:[...t.deck],icon:safeIcon(t.icon)?t.icon:""};}
+function corruptSlot(raw){return {name:'',units:[],deck:[],icon:'',corrupted:true,raw};}
+function parseSlot(raw){
+ let parsed;try{parsed=JSON.parse(raw);}catch(_){return corruptSlot(raw);}
+ if(parsed===null)return null;
+ return validate(parsed)?retained(parsed)||corruptSlot(raw):clean(parsed);
+}
+function loadSlot(i,storage){storage=storage||root.localStorage;const raw=storage.getItem(slotKey(i));
+ if(raw!==null&&raw!==undefined)return parseSlot(raw);
+ const legacy=storage.getItem(KEY);if(legacy===null||legacy===undefined)return null;
+ let list;try{list=JSON.parse(legacy);}catch(_){return corruptSlot(legacy);}
+ if(!Array.isArray(list))return corruptSlot(legacy);
+ const t=list[i];if(t==null)return null;return validate(t)?retained(t)||corruptSlot(JSON.stringify(t)):clean(t);
+}
+function load(storage){try{return Array.from({length:SLOT_COUNT},(_,i)=>loadSlot(i,storage));}catch(_){return Array(SLOT_COUNT).fill(null);}}
+function same(a,b){return JSON.stringify(a??null)===JSON.stringify(b??null);}
+function saveSlot(i,team,storage,expected){storage=storage||root.localStorage;if(team&&validate(team))throw Error('Invalid team');
+ const current=loadSlot(i,storage);if(current?.corrupted&&expected===undefined)throw Error('CORRUPTED_SLOT');
+ if(expected!==undefined&&!same(current,expected))throw Error('SLOT_CONFLICT');
+ storage.setItem(slotKey(i),JSON.stringify(team?clean(team):null));return team?clean(team):null;
+}
+// Bulk helper retained for tests and legacy migration; UI commits exactly one slot.
+function save(slots,storage){storage=storage||root.localStorage;const normalized=Array.from({length:5},(_,i)=>slots[i]?(validate(slots[i])?null:clean(slots[i])):null);if(slots.some((s,i)=>s&&!normalized[i]))throw Error('Invalid team');storage.setItem(KEY,JSON.stringify(normalized));return normalized;}
+// A draft is deliberately allowed to be incomplete. Never register it for battle.
+function normalizeDraft(entry){
+ if(!entry||!entry.team||!Array.isArray(entry.team.units)||!Array.isArray(entry.team.deck))return null;
+ const t=entry.team,units=[];
+ for(const id of t.units){if(units.length<3&&U.has(id)&&(!units.includes(id)||traits(id).includes('Mass Produced')))units.push(id);}
+ const deck=[...new Set(t.deck.filter(id=>T.has(id)&&eligible(T.get(id),units)))].slice(0,9);
+ const team={name:typeof t.name==='string'?t.name.slice(0,30):'',units,deck,icon:safeIcon(t.icon)?t.icon:''};
+ const requested=Number.isInteger(entry.step)?Math.max(0,Math.min(2,entry.step)):0;
+ const step=unitIssue(units)?0:deckIssue(units,deck)?Math.min(requested,1):requested;
+ return {team,step};
+}
+function draftKey(slot){if(!Number.isInteger(slot)||slot<0||slot>=SLOT_COUNT)throw Error('Invalid draft slot');return DRAFT_PREFIX+slot;}
+function loadDraft(slot,storage){try{return normalizeDraft(JSON.parse((storage||root.localStorage).getItem(draftKey(slot))||'null'));}catch(_){return null;}}
+function saveDraft(slot,entry,storage){const normalized=normalizeDraft(entry);if(!normalized)throw Error('Invalid draft');(storage||root.localStorage).setItem(draftKey(slot),JSON.stringify(normalized));return normalized;}
+function clearDraft(slot,storage){(storage||root.localStorage).removeItem(draftKey(slot));}
+function register(slots){D.customTeams={};for(let i=0;i<5;i++){const id=`custom-${i+1}`;delete D.teams[id];delete D.tacticDecks[id];const t=slots[i];if(!t||validate(t))continue;D.customTeams[id]=clean(t);D.teams[id]={name:t.name,short:t.name,color:'#d9b76a',icon:t.icon||DEFAULT_ICON,phaseTwoTacticDraw:3};D.tacticDecks[id]=[...t.deck];}}
+function autoDeck(ids,rng=Math.random){const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};const pool=tactics.filter(c=>eligible(c,ids));return [...shuffle(pool.filter(c=>requirement(c).kind==='signature')), ...shuffle(pool.filter(c=>requirement(c).kind==='trait')), ...shuffle(pool.filter(c=>requirement(c).kind==='universal'))].slice(0,9).map(c=>c.id);}
+const api={KEY,SLOT_PREFIX,loadSlot,saveSlot,same,DRAFT_PREFIX,normalizeDraft,loadDraft,saveDraft,clearDraft,SLOT_COUNT,DEFAULT_ICON,units,tactics,U,T,tags,traits,title,isCustom,requirement,eligible,unitIssue,deckIssue,validName,safeIcon,validate,clean,load,save,register,autoDeck};
+root.GA_CUSTOM=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
+})(typeof window!=='undefined'?window:globalThis);

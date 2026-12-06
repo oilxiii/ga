@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#06111d">
+  <link rel="icon" href="favicon.ico" type="image/x-icon">
   <title>Gundam Assemble — Online</title>
-  <link rel="stylesheet" href="styles.css?v=beta14-20-en">
+  <link rel="stylesheet" href="styles.css?v=beta15-7-5">
 </head>
 <body class="title-active">
   <section id="title-screen" class="title-screen show" aria-label="Gundam Assemble Online title screen">
@@ -17,6 +18,8 @@
       <i class="title-glint glint-zeon" aria-hidden="true"></i>
       <button id="title-one-player" class="title-hotspot title-one-player" type="button" aria-label="1 Player — เล่นกับ AI"><span class="visually-hidden">1 PLAYER</span></button>
       <button id="title-two-player" class="title-hotspot title-two-player" type="button" aria-label="2 Player — start hot-seat game"><span class="visually-hidden">2 PLAYER</span></button>
+      <button id="title-download-assets" class="title-hotspot title-download-assets" type="button">DOWNLOAD THAI ASSETS</button>
+      <div class="title-language" role="group" aria-label="Language" data-no-localize><button type="button" data-ga-lang="th" aria-pressed="true">TH</button><button type="button" data-ga-lang="en" aria-pressed="false">EN</button></div>
       <div id="title-notice" class="title-notice" aria-live="polite"></div>
       <section id="faction-select" class="faction-select" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="faction-select-title" aria-describedby="faction-select-description">
         <div class="faction-select-panel" tabindex="-1">
@@ -30,6 +33,7 @@
               <button type="button" class="ai-mode-option" data-ai-mode="hard" aria-pressed="false"><strong>HARD</strong><small>TACTICAL</small></button>
             </div>
           </div>
+          <details id="custom-team-drawer" class="custom-team-drawer" data-no-localize></details>
           <div id="faction-options-shell" class="faction-options-shell">
             <div class="faction-groups" aria-label="ทีมที่เปิดเผย">
               <section class="faction-group" aria-labelledby="team-group-classic">
@@ -62,6 +66,18 @@
                   </button>
                 </div>
               </section>
+              <section class="faction-group ex01-group" aria-labelledby="team-group-ex01">
+                <div class="faction-group-title" id="team-group-ex01"><span>03</span><div><strong>EX-01</strong><small>LONDO BELL</small></div></div>
+                <div class="faction-options faction-group-options"><button type="button" class="faction-option unicorn" data-faction="unicorn"><span class="faction-option-art"><img src="assets/icons/icon-unicorn-gundam.png" alt=""></span><span class="faction-option-copy"><strong>UNICORN GUNDAM</strong><span>EX-01 · LONDO BELL</span><em>Unicorn · Delta Plus · Torohachi</em></span><i class="faction-option-action" aria-hidden="true">SELECT</i></button></div>
+              </section>
+              <section class="faction-group ex02-group" aria-labelledby="team-group-ex02">
+                <div class="faction-group-title" id="team-group-ex02"><span>04</span><div><strong>EX-02</strong><small>ASTiCASSIA / REMOTE WEAPON SYSTEMS</small></div></div>
+                <div class="faction-options faction-group-options"><button type="button" class="faction-option witch" data-faction="witch">
+                  <span class="faction-option-art"><img src="assets/icons/icon-aerial.png" alt=""></span>
+                  <span class="faction-option-copy"><strong>THE WITCH FROM MERCURY</strong><span>EX-02 · ASTICASSIA</span><em>Aerial · Pharact · Darilbalde</em></span>
+                  <i class="faction-option-action" aria-hidden="true">SELECT</i>
+                </button></div>
+              </section>
             </div>
             <button id="secret-team-toggle" class="secret-team-toggle" type="button" aria-expanded="false" aria-controls="secret-team-drawer" aria-label="เปิด Secret / GQX" title="Secret / GQX">›</button>
             <div id="secret-team-drawer" class="secret-team-drawer" aria-hidden="true">
@@ -88,12 +104,12 @@
           <div class="scenario-options">
             <button type="button" class="scenario-option sleeping" data-scenario="sleeping-leviathan">
               <span class="scenario-preview"><img src="assets/scenarios/sleeping-leviathan-preview.jpg" alt="Sleeping Leviathan map preview"></span>
-              <span class="scenario-copy"><strong>SLEEPING LEVIATHAN</strong><small>ORIGINAL BATTLEFIELD</small><em>Central high ground · Standard terrain</em></span>
+              <span class="scenario-copy"><strong>SLEEPING LEVIATHAN</strong><small>AREA CONTROL</small><em>Capture and defend objectives. Objectives 1 &amp; 2: 5 VP each; 3 &amp; 4: 8 VP each. Score at phase end</em></span>
               <i aria-hidden="true">SELECT</i>
             </button>
             <button type="button" class="scenario-option azure" data-scenario="azure-fang">
-              <span class="scenario-preview"><img src="assets/scenarios/azure-fang-preview.jpg?v=beta14-20-en" alt="Azure Fang map preview"></span>
-              <span class="scenario-copy"><strong>AZURE FANG</strong><small>WATER BATTLEFIELD</small><em>Corner Bases · Water · Level 1 hills</em></span>
+              <span class="scenario-preview"><img src="assets/scenarios/azure-fang-preview.jpg?v=beta15-7-5" alt="Azure Fang map preview"></span>
+              <span class="scenario-copy"><strong>AZURE FANG</strong><small>SUPPLY RECOVERY</small><em>Collect by landing on a flag. One per unit; 5 VP each at phase end. Dash, Push, Pull or defeat drops it</em></span>
               <i aria-hidden="true">SELECT</i>
             </button>
           </div>
@@ -109,12 +125,12 @@
         <span class="brand-kicker">GUNDAM ASSEMBLE // ONLINE</span>
       </div>
       <section class="match-state" aria-label="สถานะเกม">
-        <div id="fed-score" class="score fed"><span><b id="fed-team-name">E.F.S.F.</b> <em id="fed-controller" class="controller-badge"></em></span><strong id="fed-vp">0</strong><small>VP</small></div>
+        <div id="fed-score" class="score fed"><span><img id="fed-custom-icon" class="custom-score-icon" hidden alt=""><b id="fed-team-name">E.F.S.F.</b> <em id="fed-controller" class="controller-badge"></em></span><strong id="fed-vp">0</strong><small>VP</small></div>
         <div class="round-state"><span id="phase-label">PHASE 1</span><strong id="round-label">ROUND 1 / 10</strong></div>
-        <div id="zeon-score" class="score zeon"><small>VP</small><strong id="zeon-vp">0</strong><span><em id="zeon-controller" class="controller-badge"></em> <b id="zeon-team-name">ZEON</b></span></div>
+        <div id="zeon-score" class="score zeon"><small>VP</small><strong id="zeon-vp">0</strong><span><em id="zeon-controller" class="controller-badge"></em> <img id="zeon-custom-icon" class="custom-score-icon" hidden alt=""><b id="zeon-team-name">ZEON</b></span></div>
       </section>
       <div class="topbar-actions">
-        <span class="build-version" title="Game build version">Beta14.20</span>
+        <span class="build-version" title="Game build version">Beta15.7.5</span>
         <button id="sound-btn" class="icon-btn" type="button" aria-label="เลือกเพลงและเสียง" title="เลือกเพลงและเสียง" aria-pressed="false">🔊</button>
         <button id="restart-btn" class="icon-btn" type="button" aria-label="เริ่มเกมใหม่" title="เริ่มเกมใหม่">↻</button>
       </div>
@@ -138,9 +154,14 @@
             <button id="los-btn" class="los-btn hud-los-btn" type="button" aria-label="เปิดการตรวจสอบ Line of Sight" title="แสดง Line of Sight ตามระยะอาวุธไกลที่สุด" aria-pressed="false"><span class="los-eye" aria-hidden="true"><i></i></span><span>LINE OF SIGHT</span></button>
           </div>
         </div>
-        <div id="board-wrap" class="board-wrap">
-          <svg id="board" viewBox="0 0 780 650" role="application" aria-label="กระดาน Hex Gundam Assemble"></svg>
-          <nav id="command-menu" class="unit-command-menu" aria-label="คำสั่งยูนิต"></nav>
+        <div class="battlefield-body">
+          <div id="board-wrap" class="board-wrap">
+            <svg id="board" viewBox="0 0 780 650" role="application" aria-label="กระดาน Hex Gundam Assemble"></svg>
+          </div>
+          <aside id="command-dock" class="command-dock" aria-label="Unit commands and status">
+            <section id="unit-status" class="unit-status-panel" aria-live="polite" hidden></section>
+            <nav id="command-menu" class="unit-command-menu" aria-label="คำสั่งยูนิต"></nav>
+          </aside>
         </div>
       </div>
     </section>
@@ -148,7 +169,7 @@
     <section id="tactics-panel" class="tactics-panel">
       <div class="tactics-title">
         <div><span class="eyebrow">TACTICS DECK</span><strong id="hand-title">—</strong></div>
-        <small>เริ่มเกม 3 ใบ · E.F.S.F., ZEON, White Devil และ The Rival ใช้ Deck 9 ใบและจั่ว 3 ใบต่อ Phase · Secret และ GQX มี 3 ใบตลอดเกม</small>
+        <small>เริ่มเกม 3 ใบ · E.F.S.F., ZEON, White Devil, The Rival, The Witch from Mercury และ Unicorn Gundam ใช้ Deck 9 ใบและจั่ว 3 ใบต่อ Phase · Secret และ GQX มี 3 ใบตลอดเกม</small>
       </div>
       <div id="tactic-hand" class="tactic-hand"></div>
     </section>
@@ -163,9 +184,15 @@
     </div>
   </div>
 
-  <script src="data.js?v=beta14-20-en"></script>
-  <script src="engine.js?v=beta14-20-en"></script>
-  <script src="ai.js?v=beta14-20-en"></script>
-  <script src="game.js?v=beta14-20-en"></script>
+  <dialog id="custom-team-editor" class="custom-team-editor" data-no-localize aria-label="Custom Team Editor"></dialog>
+  <script src="data.js?v=beta15-7-5"></script>
+  <script src="engine.js?v=beta15-7-5"></script>
+  <script src="ai.js?v=beta15-7-5"></script>
+  <script src="card-download.js?v=beta15-7-5"></script>
+  <script src="i18n-dictionary.js?v=beta15-7-5"></script>
+  <script src="i18n.js?v=beta15-7-5"></script>
+  <script src="custom-teams.js?v=beta15-7-5"></script>
+  <script src="custom-team-ui.js?v=beta15-7-5"></script>
+  <script src="game.js?v=beta15-7-5"></script>
 </body>
 </html>

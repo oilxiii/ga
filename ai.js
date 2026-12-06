@@ -5,16 +5,105 @@
   const sumUpgrades = unit => Object.values(unit.upgrades || {}).reduce((sum, value) => sum + value, 0);
   const hardMode = state => state?.aiMode === "hard";
 
+  // HARD only: use public board information, never the opponent's hand or future dice.
+  function strategicContext(state, team, engine) {
+    const opponent=team==="fed"?"zeon":"fed";
+    const projected={fed:state.vp?.fed||0,zeon:state.vp?.zeon||0};
+    for(const o of state.objectives||[]){
+      if(o.owner&&(!engine.supplyScenario(state)||o.carrierId))projected[o.owner]+=engine.objectiveVp(o);
+    }
+    const margin=projected[team]-projected[opponent];
+    const phase=state.phase||1, round=state.round||1;
+    const remaining=Math.max(0,10-round);
+    const urgency=Math.max(0,1-remaining/9)*(phase===2?1:0.75);
+    const posture=margin>=5?"defend":margin<=-5?"attack":"balanced";
+    const allies=state.units.filter(u=>u.team===team&&u.zone==="board");
+    const enemies=state.units.filter(u=>u.team!==team&&u.zone==="board");
+    const carriers=allies.filter(u=>engine.carriedObjective(state,u));
+    const enemyCarriers=enemies.filter(u=>engine.carriedObjective(state,u));
+    // A common target chosen from visible HP, value and allied proximity;
+    // everyone uses the same target unless a different attack is substantially better.
+    const focus=enemies.map(e=>{
+      const distances=allies.map(a=>engine.distance(a,e));
+      const nearest=Math.min(99,...distances);
+      const nearby=distances.filter(d=>d<=4).length;
+      const fraction=1-e.hp/Math.max(1,e.maxHp||e.hp);
+      const carrier=engine.carriedObjective(state,e);
+      const threatens=carriers.some(c=>engine.distance(c,e)<=4);
+      const value=fraction*40+Math.max(0,10-e.hp)*3+(e.vp||0)*2+nearby*9-nearest*4+(carrier?(posture==="attack"?48:22)+urgency*20:0)+(threatens&&posture==="defend"?24:0);
+      return {unit:e,value};
+    }).sort((a,b)=>b.value-a.value||String(a.unit.id).localeCompare(String(b.unit.id)))[0]?.unit||null;
+    return {projected,margin,posture,urgency,remaining,phase,allies,enemies,carriers,enemyCarriers,focus};
+  }
+
+  function weaponReach(weapon){return Number.isFinite(weapon.range)?weapon.range:weapon.aoe?3:0;}
+  function exposureAt(state, unit, engine, strategy) {
+    // Threat envelope, not a claim that an enemy can certainly reach every hex.
+    const phaseEnd=strategy.phase*10;
+    let risk=0;
+    for(const enemy of strategy.enemies){
+      if(Number.isFinite(enemy.nextAt)&&enemy.nextAt>phaseEnd&&strategy.phase===2)continue;
+      const d=engine.distance(enemy,unit);
+      const range=Math.max(0,...enemy.weapons.map(weaponReach));
+      const strength=Math.max(1,...enemy.weapons.map(w=>w.strength||0))+(enemy.upgrades?.strength||0);
+      const direct=enemy.weapons.some(w=>d<=weaponReach(w)&&(w.ignoreLos||(w.aoe?engine.hasTwinBusterLine(state,enemy,unit,w):engine.hasLineOfSight(state,enemy,unit))));
+      const approach=Math.max(0,range+3+(enemy.upgrades?.speed||0)-d);
+      risk+=(direct?9+strength*1.5:0)+Math.min(5,approach)*2;
+    }
+    return risk;
+  }
+
+  function escortAssignment(state,unit,engine,strategy){
+    if(strategy.posture!=="defend"||engine.carriedObjective(state,unit))return null;
+    // Assign at most one escort to each threatened carrier, rather than clumping the team.
+    const available=strategy.allies.filter(a=>!engine.carriedObjective(state,a));
+    const threatened=strategy.carriers.map(c=>({carrier:c,enemy:strategy.enemies.slice().sort((a,b)=>engine.distance(c,a)-engine.distance(c,b))[0]})).filter(x=>x.enemy&&engine.distance(x.carrier,x.enemy)<=6).sort((a,b)=>engine.distance(a.carrier,a.enemy)-engine.distance(b.carrier,b.enemy));
+    for(const pair of threatened){
+      available.sort((a,b)=>engine.distance(a,pair.carrier)-engine.distance(b,pair.carrier)||String(a.id).localeCompare(String(b.id)));
+      const escort=available.shift();
+      if(escort?.id===unit.id)return pair;
+    }
+    return null;
+  }
+
+  function hardPositionAdjustment(state,unit,probe,engine,strategy){
+    const carrying=!!engine.carriedObjective(state,unit);
+    const capturing=engine.supplyScenario(state)&&!carrying&&state.objectives.some(o=>!o.carrierId&&o.q===probe.q&&o.r===probe.r);
+    const vulnerable=unit.hp<=unit.maxHp*.4;
+    const risk=exposureAt(state,probe,engine,strategy);
+    const protection=strategy.posture==="defend"?(carrying||capturing?2.7: vulnerable?1.9:1.15):strategy.posture==="attack"?(carrying?1.35:vulnerable?.85:.35):(carrying?1.8:vulnerable?1.1:.65);
+    let score=-risk*protection*(1+strategy.urgency*.45);
+    if(strategy.focus&&!carrying&&strategy.posture!=="defend")score-=engine.distance(probe,strategy.focus)*(strategy.posture==="attack"?6:2.5);
+    const escort=escortAssignment(state,unit,engine,strategy);
+    if(escort){
+      const d=engine.distance(probe,escort.carrier),enemyDistance=engine.distance(probe,escort.enemy);
+      const between=enemyDistance<engine.distance(escort.carrier,escort.enemy);
+      score+=Math.max(0,4-d)*8+(between&&d<=3?12:0)-Math.max(0,d-3)*5;
+    }
+    if(strategy.posture==="defend"&&!engine.supplyScenario(state)){
+      for(const o of state.objectives.filter(o=>o.owner===unit.team)){
+        const threatened=strategy.enemies.some(e=>engine.distance(e,o)<=3);
+        if(threatened&&engine.distance(probe,o)<=1)score+=engine.objectiveVp(o)*3*(1+strategy.urgency);
+      }
+    }
+    return score;
+  }
+
   function objectiveOpportunityAt(state, unit, q, r, data, engine) {
     const probe = { ...unit, q, r, zone: "board" };
     const units = state.units.map(candidate => candidate.id === unit.id ? probe : candidate);
-    const phaseVp = data.rules.objective?.phaseVp ?? 5;
+    if(engine.supplyScenario(state)){
+      if(engine.carriedObjective(state,unit))return {score:0,action:"hold",objective:engine.carriedObjective(state,unit),value:0};
+      const o=state.objectives.find(o=>!o.carrierId&&o.q===q&&o.r===r);
+      return o?{score:140,action:"capture",objective:o,value:140}:{score:0,action:"none",objective:null,value:0};
+    }
     const lateUrgency = Math.max(0, (state.round || 1) - 6) * 10 + Math.max(0, (state.phase || 1) - 1) * 6;
     let score = 0;
     let bestAction = "none";
     let bestValue = 0;
     let bestObjective = null;
     for (const objective of state.objectives || []) {
+      const phaseVp=engine.objectiveVp(objective);
       if (engine.distance(probe, objective) > 1) continue;
       const nearby = units.filter(candidate => candidate.zone === "board" && engine.distance(candidate, objective) <= 1);
       const friendly = nearby.filter(candidate => candidate.team === unit.team).length;
@@ -45,27 +134,9 @@
     return { score, action: bestAction, objective: bestObjective, value: bestValue };
   }
 
-  function attackDice(unit, target, weapon) {
-    const damageTaken=Math.max(0,(unit.maxHp||unit.hp)-unit.hp);
-    const fightToEnd=unit.id==="barbatos-lupus-rex"?(damageTaken>=12?2:damageTaken>=6?1:0):0;
-    const exploitWeakness=unit.id==="gundam-epyon"&&(unit.aoeExploitWeakness||(target?.statuses&&Object.values(target.statuses).some(Boolean)))?2:0;
-    const heroSaber=weapon.id==="hero-beam-saber"?(unit.heroBeamSaberBonus||0):0;
-    return Math.max(1,
-      weapon.strength +
-      (unit.upgrades?.strength || 0) +
-      (unit.tempStrength || 0) +
-      fightToEnd +
-      exploitWeakness+heroSaber+
-      (unit.id === "zaku-enforcer" && Number.isFinite(target?.hp) && Number.isFinite(target?.maxHp) && target.hp < target.maxHp ? 1 : 0)
-    );
-  }
-
   function attackOutcomeStats(state, unit, target, weapon, engine) {
-    const elevation = Math.sign(engine.elevationAt(state, unit.q, unit.r) - engine.elevationAt(state, target.q, target.r));
-    const targeted = unit.id === "guntank" && sumUpgrades(unit) >= 2 ? 1 : 0;
-    const water = (engine.terrainAt(state,unit.q,unit.r)==="water"||engine.terrainAt(state,target.q,target.r)==="water") ? -1 : 0;
-    const accuracy = elevation + water + targeted+(unit.tempAccuracy||0);
-    const critFloor = Number.isFinite(unit.critFloorOverride)?unit.critFloorOverride:(unit.critBoost || unit.id === "wing-zero-ew" || (unit.id === "guncannon" && sumUpgrades(unit) >= 2)) ? 7 : 9;
+    const accuracy = engine.attackAccuracy(state,unit,target);
+    const critFloor = Number.isFinite(unit.critFloorOverride)?unit.critFloorOverride:(unit.critBoost || (unit?.originalId||unit?.id) === "wing-zero-ew" || ((unit?.originalId||unit?.id) === "guncannon" && sumUpgrades(unit) >= 2)) ? 7 : 9;
     let hitFaces = 0;
     let criticalFaces = 0;
     for (let die = 1; die <= 10; die += 1) {
@@ -78,8 +149,7 @@
       hit: hitFaces / 10,
       critical: criticalFaces / 10
     };
-    const heroAllies=weapon.effect==="heroAlliesStrength"?state.units.filter(ally=>ally.id!==unit.id&&ally.team===unit.team&&ally.zone==="board"&&engine.distance(unit,ally)<=3).length*2:0;
-    const dice = attackDice(unit, target, weapon)+heroAllies;
+    const dice = Math.max(1, weapon.strength + engine.attackStrengthBonus(state,unit,target,weapon));
     const rollDistribution = count => {
       let dist = new Map([["0,0", 1]]);
       for (let index = 0; index < count; index += 1) {
@@ -103,7 +173,7 @@
 
     // Runtime order: Newtype Instincts resolves immediately after the initial roll.
     // The AI always rerolls one Miss when Gundam has one, so model that exact choice.
-    if (unit.id === "gundam") {
+    if ((unit?.originalId||unit?.id) === "gundam") {
       const rerolled = new Map();
       const add=(h,c,p)=>{if(p<=0)return;const key=`${h},${c}`;rerolled.set(key,(rerolled.get(key)||0)+p);};
       for (const [key, probability] of distribution) {
@@ -158,7 +228,7 @@
     const activeShields = totalShields - inactiveShields;
     // Shield Break destroys one Shield token before Combat Damage. destroyUpgradeToken
     // effectively removes an active Shield first when one exists.
-    const effectiveActiveShields = weapon.effect === "shieldBreak" ? Math.max(0, activeShields - 1) : activeShields;
+    const effectiveActiveShields = weapon.effect === "shieldBreak" ? Math.max(0, activeShields - 1) : weapon.effect==="disableAllShields"&&unit.rwsType==="corax"?0:activeShields;
     const objectiveBonus = weapon.effect === "objectiveBonus" && state.objectives.some(objective => engine.distance(target, objective) <= 1) ? 1 : 0;
     const adjacentBonus=weapon.effect==="adjacentDamage2"&&engine.distance(unit,target)===1?2:0;
     const rescuedBonus = Math.max(0, state.rescuedGarrisons?.[unit.team] || 0);
@@ -172,14 +242,16 @@
     for (const [key, probability] of distribution) {
       const [hits, criticals] = key.split(",").map(Number);
       const criticalEffectsActive=criticals>0&&!disarmed;
-      let incoming = hits + criticals + objectiveBonus+adjacentBonus;
+      let incoming = Math.max(0,hits + criticals + objectiveBonus+adjacentBonus+Math.max(0,Number(weapon.flatDamageBonus)||0)+Math.max(0,unit.tempDamage||0));
       if (criticalEffectsActive) {
         if (weapon.critical === "damage2") incoming += 2;
+        incoming+=engine.upgradeCriticalDamage(unit,weapon);
         if (weapon.critical === "damage1") incoming += 1;
         if (weapon.critical === "criticalDamageUpTo4") incoming += Math.min(4, criticals);
         if (weapon.critical === "rescuedGarrisonDamage") incoming += rescuedBonus;
       }
       if (weapon.criticalOverdrivePerCrit) incoming += criticals * weapon.criticalOverdrivePerCrit;
+      incoming=Math.max(0,incoming-engine.blockingBitReduction(state,unit,target));
       // Engine timing: Fracture modifies qualifying Combat Damage before Shield prevention.
       const fractured=!!(target.statuses?.fracture&&incoming>=3);
       const damageBeforeShield=incoming+(fractured?3:0);
@@ -207,6 +279,7 @@
     // from winning the heuristic purely through overkill.
     let score = stats.usefulDamage * 10 + stats.killChance * vp * 24 - weapon.timeline * 6;
     if (isGarrison) score += 24;
+    if(engine.carriedObjective(state,target))score+=stats.killChance*100+(["push2","push1Slow"].includes(weapon.critical)?stats.criticalChance*65:0)+(weapon.preAttack==="pull1"?40:0);
     if (stats.killChance >= 0.5) score += 8;
     if (target.statuses?.fracture && stats.expectedTaken >= 3) score += 18;
     if (weapon.effect === "destroyUpgrade" && sumUpgrades(target)) score += 10 + sumUpgrades(target) * 2;
@@ -217,9 +290,17 @@
       const threat=Math.max(0,...(target.weapons||[]).map(enemyWeapon=>enemyWeapon.strength||0));
       score += stats.criticalChance * (8 + threat * 1.4);
     }
-    if (weapon.critical === "repeatAtTimeline0") score += stats.criticalChance * (12 + stats.usefulDamage * 5);
+    if (["repeatAtTimeline0","aerialRepeat"].includes(weapon.critical)) score += stats.criticalChance * (12 + stats.usefulDamage * 5);
     if (weapon.critical === "fractureRepeatTimeline0") score += stats.criticalChance * (18 + stats.usefulDamage * 5);
     if (weapon.critical === "extraDice2" && !unit.statuses?.disarm) score += 4; // damage expectation already includes the conditional dice
+    if(hardMode(state)&&!isGarrison){
+      const strategy=strategicContext(state,unit.team,engine);
+      const carrying=!!engine.carriedObjective(state,target);
+      if(strategy.focus?.id===target.id)score+=Math.min(28,stats.usefulDamage*4+stats.killChance*12);
+      if(carrying)score+=(stats.killChance*55+(["push2","push1Slow"].includes(weapon.critical)?stats.criticalChance*35:0)+(weapon.preAttack==="pull1"?20:0))*(1+strategy.urgency)*(strategy.posture==="attack"?1.3:0.7);
+      if(strategy.posture==="defend"&&strategy.carriers.some(c=>engine.distance(c,target)<=4))score+=stats.usefulDamage*3+stats.killChance*22;
+      if(!engine.supplyScenario(state)&&strategy.urgency>0&&strategy.posture==="attack"&&state.objectives.some(o=>o.owner!==unit.team&&engine.distance(o,target)<=1))score+=stats.killChance*30*strategy.urgency;
+    }
     return { score, ...stats };
   }
 
@@ -293,10 +374,8 @@
       {x:1,y:0,z:-1},{x:1,y:1,z:-2},{x:1,y:2,z:-3},
       {x:2,y:0,z:-2},{x:2,y:1,z:-3},{x:3,y:0,z:-3}
     ];
-    const base=weapon?.aoe==="warEdge"
+    const base=["warEdge","breastFire"].includes(weapon?.aoe)
       ?[full[0],full[1],full[3],full[4],full[6]]
-      :weapon?.aoe==="breastFire"
-        ?[full[0],full[1],full[2],full[4],full[5],full[7]]
         :full;
     const rotate=offset=>{let value={...offset};for(let i=0;i<rotation;i++)value={x:-value.z,y:-value.x,z:-value.y};return value;};
     return base.map(offset=>{const value=rotate(offset);const x=source.x+value.x,z=source.z+value.z;return {q:x,r:z+(x-(x&1))/2};}).filter(hex=>engine.inBounds(hex.q,hex.r));
@@ -310,11 +389,11 @@
         const engagedIds=new Set((engine.engagedTargets?.(state,unit)||[]).map(target=>target.id));
         for(let rotation=0;rotation<6;rotation+=1){
           const cells=new Set(twinBusterPattern(unit,rotation,engine,weapon).map(hex=>engine.key(hex.q,hex.r)));
-          const targets=[...state.units.filter(target=>target.zone==="board"&&target.team!==unit.team),...(state.garrisons||[]).filter(target=>target.team!==unit.team)]
-            .filter(target=>cells.has(engine.key(target.q,target.r))&&engine.hasTwinBusterLine(state,unit,target));
+          const targets=[...state.units.filter(target=>target.zone==="board"&&target.team!==unit.team),...(state.garrisons||[]).filter(target=>target.team!==unit.team),...engine.deployedRws(state).filter(target=>target.team!==unit.team)]
+            .filter(target=>cells.has(engine.key(target.q,target.r))&&engine.hasTwinBusterLine(state,unit,target,weapon));
           if(!targets.length||(engagedIds.size&&!targets.some(target=>engagedIds.has(target.id))))continue;
           const priorAoeExploit=unit.aoeExploitWeakness;
-          unit.aoeExploitWeakness=unit.id==="gundam-epyon"&&weapon.aoe==="warEdge"&&targets.some(target=>target.weapons&&Object.values(target.statuses||{}).some(Boolean));
+          unit.aoeExploitWeakness=(unit?.originalId||unit?.id)==="gundam-epyon"&&weapon.aoe==="warEdge"&&targets.some(target=>target.weapons&&Object.values(target.statuses||{}).some(Boolean));
           const evaluations=targets.map(target=>({target,isGarrison:!target.weapons,...attackScore(state,unit,target,weapon,engine,!target.weapons)}));
           unit.aoeExploitWeakness=priorAoeExploit;
           const target=evaluations.slice().sort((a,b)=>b.score-a.score)[0]?.target;
@@ -326,7 +405,7 @@
         continue;
       }
       for (const target of engine.legalWeaponTargets(state, unit, weapon)) {
-        const isGarrison = (state.garrisons || []).some(garrison => garrison === target || garrison.id === target.id);
+        const isGarrison = !target.weapons;
         const evaluation=attackScore(state, unit, target, weapon, engine, isGarrison);
         choices.push({ weapon, target, isGarrison, score: evaluation.score, killChance:evaluation.killChance, expectedDamage:evaluation.expectedIncoming, usefulDamage:evaluation.usefulDamage });
       }
@@ -342,18 +421,20 @@
 
   function tacticAttacksFrom(state,unit,data,engine){
     if(state.activation?.tacticUsed?.[unit.team]||state.activation?.actionUsed)return [];
-    const cards=(state.hands?.[unit.team]||[]).map(id=>data.tactics.find(card=>card.id===id)).filter(card=>card?.timing==="ATTACK"&&(!card.unitOnly||card.unitOnly===unit.id));
-    const normalChoices=hardMode(state)?attacksFrom(state,unit,data,engine):[];
+    const cards=(state.hands?.[unit.team]||[]).map(id=>data.tactics.find(card=>card.id===id)).filter(card=>card?.timing==="ATTACK"&&(!card.unitOnly||card.unitOnly===(unit.originalId||unit.id)));
+    const normalChoices=attacksFrom(state,unit,data,engine);
     const original=unit.weapons;
     const choices=[];
     for(const card of cards){
       unit.weapons=[card.weapon];
       attacksFrom(state,unit,data,engine).forEach(choice=>{
-        let score=choice.score+6;
+        // A finite card is a resource: require meaningful gain over a repeatable weapon.
+        let score=choice.score-(hardMode(state)?18:14);
         if(card.id==="claiming-vengeance"){
-          const objectives=(state.objectives||[]).filter(objective=>engine.distance(choice.target,objective)<=1);
+          const objectives=engine.objectiveCandidates(state,unit,choice.target);
           if(objectives.some(objective=>objective.owner&&objective.owner!==unit.team))score+=92;
           else if(objectives.some(objective=>!objective.owner))score+=70;
+          if(hardMode(state)&&objectives.length){const strategy=strategicContext(state,unit.team,engine);score+=strategy.urgency*(strategy.posture==="attack"?45:20);}
         }
         if(hardMode(state)&&choice.isGarrison){
           const aoeTargetCount=(choice.aoeTargets||[]).length;
@@ -397,11 +478,24 @@
       ...state,
       units: state.units.map(candidate => candidate.id === unit.id ? probe : candidate)
     };
+    const strategy=hardMode(state)?strategicContext(state,unit.team,engine):null;
     let score = 0;
-    for (const objective of state.objectives) {
-      const distance = engine.distance(probe, objective);
-      if (distance <= 1) score += objective.owner === unit.team ? 25 : 72;
-      score -= Math.min(distance, 8) * (objective.owner === unit.team ? 0.4 : 1.8);
+    if(engine.supplyScenario(state)){
+      const carrying=engine.carriedObjective(state,unit);
+      if(carrying){const enemies=engine.livingEnemies(state,probe);score+=Math.min(6,...enemies.map(e=>engine.distance(probe,e)))*10;}
+      else {
+        const loose=state.objectives.filter(o=>!o.carrierId);
+        for(const o of loose){const d=engine.distance(probe,o);score+=d===0?125:Math.max(0,24-d*4);}
+        // Keep a non-zero approach gradient beyond six hexes. A flat score
+        // used to make a short-range unit stay idle when all crates were far away.
+        if(loose.length)score-=6*Math.min(...loose.map(o=>engine.distance(probe,o)));
+        const carriers=engine.livingEnemies(state,probe).filter(e=>engine.carriedObjective(state,e));
+        if(carriers.length&&strategy?.posture!=="defend")score-= (loose.length?2:7)*Math.min(...carriers.map(e=>engine.distance(probe,e)));
+      }
+    }else for (const objective of state.objectives) {
+      const distance = engine.distance(probe, objective),weight=engine.objectiveVp(objective)/5;
+      if (distance <= 1) score += (objective.owner === unit.team ? 25 : 72)*weight;
+      score -= distance * (objective.owner === unit.team ? 0.4 : 1.8)*weight;
     }
     if (hardMode(state)) {
       // HARD mode treats a real capture/neutralize at end of Activation as a
@@ -417,6 +511,14 @@
     const pickup=pickupValue(state,unit,q,r);
     score += pickup.value;
     const attack = chooseAttack(simulatedState, probe, data, engine);
+    // In the absence of a shot, close on an actionable target instead of
+    // energizing forever. Carriers keep their separate retreat preference.
+    if(!attack&&!engine.carriedObjective(state,unit)&&strategy?.posture!=="defend"){
+      const enemies=engine.allEnemies(simulatedState,probe);
+      const friendlyGarrisons=state.garrisons.filter(g=>g.team===unit.team);
+      const distanceToGoal=Math.min(Infinity,...enemies.map(e=>Math.max(0,engine.distance(probe,e)-1)),...friendlyGarrisons.map(g=>Math.max(0,engine.distance(probe,g)-1)));
+      if(Number.isFinite(distanceToGoal))score-=5*distanceToGoal;
+    }
     if (attack) {
       score += Math.min(85, attack.score * 0.72);
       // Ending Advance on an item while still retaining a good attack is especially
@@ -426,10 +528,11 @@
     const threats = simulatedState.units.filter(enemy => enemy.team !== unit.team && enemy.zone === "board").filter(enemy =>
       enemy.weapons.some(weapon => {
         const range=Number.isFinite(weapon.range)?weapon.range:weapon.aoe?3:0;
-        return engine.distance(enemy, probe) <= range && (weapon.aoe ? engine.hasTwinBusterLine(simulatedState,enemy,probe) : (weapon.ignoreLos || engine.hasLineOfSight(simulatedState, enemy, probe)));
+        return engine.distance(enemy, probe) <= range && (weapon.aoe ? engine.hasTwinBusterLine(simulatedState,enemy,probe,weapon) : (weapon.ignoreLos || engine.hasLineOfSight(simulatedState, enemy, probe)));
       })
     );
     score -= threats.length * (unit.hp <= unit.maxHp * 0.4 ? 9 : 3);
+    if(strategy)score+=hardPositionAdjustment(simulatedState,unit,probe,engine,strategy);
     return score;
   }
 
@@ -450,12 +553,12 @@
     // If collecting an item is nearly as good as the absolute best destination,
     // take the free resource now. A clearly superior attack/objective position can
     // still override this bias, so the AI does not chase loot blindly.
-    if(pickup&&pickup.score>=best.score-18)return pickup;
+    if(pickup&&pickup.score>=best.score-(hardMode(state)&&strategicContext(state,unit.team,engine).posture==="defend"?3:18))return pickup;
     return best;
   }
 
   function chooseObjectiveMove(state, unit, candidateKeys, data, engine) {
-    if (!hardMode(state)) return null;
+    if (!hardMode(state) && !engine.supplyScenario(state)) return null;
     const current = objectiveOpportunityAt(state, unit, unit.q, unit.r, data, engine);
     const candidates = [...candidateKeys].map(value => {
       const [q, r] = engine.fromKey(value);
@@ -479,29 +582,43 @@
   }
 
   function commandTacticScore(state, unit, card, data, engine) {
-    if (!card || card.timing !== "COMMAND") return -Infinity;
+    if (!card || card.timing !== "COMMAND" || state.activation?.tacticUsed?.[unit.team]) return -Infinity;
     const attacks = attacksFrom(state, unit, data, engine);
     const damaged = unit.maxHp - unit.hp;
-    const adjacentObjective = state.objectives.find(objective => engine.distance(unit, objective) <= 1 && objective.owner !== unit.team);
+    const adjacentObjective = engine.objectiveCandidates(state,unit).find(objective=>objective.owner!==unit.team);
     const visibleEnemyUnits = state.units.filter(enemy => enemy.team !== unit.team && enemy.zone === "board" && engine.distance(unit, enemy) <= 3 && engine.hasLineOfSight(state, unit, enemy));
     const visibleEnemyGarrisons = state.garrisons.filter(enemy => enemy.team !== unit.team && engine.distance(unit, enemy) <= 3 && engine.hasLineOfSight(state, unit, enemy));
     const suddenPressureTargets = visibleEnemyUnits.length + visibleEnemyGarrisons.length;
     const ownGarrisons = state.garrisons.filter(garrison => garrison.team === unit.team && engine.distance(unit, garrison) <= 3 && engine.hasLineOfSight(state, unit, garrison));
+    const remote=engine.ownRws(state,unit),rwsAllies=engine.deployedRws(state,unit.team),enemyUnits=engine.livingEnemies(state,unit);
     const scores = {
+      "psycho-frame-overload": sumUpgrades(unit)>0&&engine.allEnemies(state,unit).some(t=>engine.distance(unit,t)<=2&&engine.hasLineOfSight(state,unit,t))?32+sumUpgrades(unit)*14:-Infinity,
+      "critical-rescue": card.id==="critical-rescue"?(()=>{const gs=state.garrisons.filter(g=>g.team===unit.team);const path=engine.bestMovementPath(state,unit,5,{},null,gs);return path&&engine.pathAdjacentTargets(path,gs).length?65+25*engine.pathAdjacentTargets(path,gs).length:-Infinity;})():-Infinity,
+      "swift-appropriation": state.units.some(t=>t!==unit&&t.zone==="board"&&t.team!==unit.team&&engine.distance(unit,t)<=3&&engine.hasLineOfSight(state,unit,t)&&(t.energy||sumUpgrades(t)))?75:-Infinity,
+      "full-system-burn": unit.londoBell&&!state.activation.advanced?48:-Infinity,
+      "on-site-integration": 48,
+      "salvage-systems": damaged>=2?60:damaged===0&&unit.energy===0?38:damaged===1?40:-Infinity,
+      "special-ops": state.units.filter(t=>t.team===unit.team&&t.zone==="board"&&t.londoBell).length*38,
+      "bit-assault": unit.rwsType==="bit-stave"&&engine.deployedRws(state).length&&enemyUnits.length?46+rwsAllies.length*8:-Infinity,
+      "cold-silence": unit.rwsType==="corax"&&remote?.zone==="board"&&enemyUnits.some(t=>engine.distance(remote,t)===1)?44+enemyUnits.filter(t=>engine.distance(remote,t)===1).length*8:-Infinity,
+      "isvara-assault": unit.rwsType==="isvara"&&remote?.zone==="board"&&engine.neighbors(remote.q,remote.r).some(([q,r])=>engine.unitLandingHex(state,q,r))&&enemyUnits.some(t=>engine.distance(remote,t)<=2)?62:-Infinity,
+      "dismantle": enemyUnits.some(t=>sumUpgrades(t)>0&&rwsAllies.some(r=>engine.distance(r,t)===1))?50+Math.max(...enemyUnits.filter(t=>rwsAllies.some(r=>engine.distance(r,t)===1)).map(sumUpgrades))*8:-Infinity,
+      "drone-assault": rwsAllies.some(r=>engine.allEnemies(state,r).some(t=>engine.distance(r,t)===1))?38+rwsAllies.filter(r=>engine.allEnemies(state,r).some(t=>engine.distance(r,t)===1)).length*12:-Infinity,
+      "interference-pattern": visibleEnemyUnits.some(t=>!t.statuses?.disarm)?35+visibleEnemyUnits.filter(t=>!t.statuses?.disarm).length*11:-Infinity,
       "built-to-last": damaged > 0 ? Math.min(damaged, sumUpgrades(unit)) * 18 : -Infinity,
-      "entrenched-position": unit.id === "guntank" ? (adjacentObjective ? 105 : 24) : -Infinity,
-      "forward-artillery": unit.id === "guncannon" ? 25 + (state.rescuedGarrisons?.[unit.team] || 0) * 14 : -Infinity,
-      "last-shot-counts": unit.id === "gundam" && attacks.length ? 72 : -Infinity,
+      "entrenched-position": (unit?.originalId||unit?.id) === "guntank" ? (adjacentObjective ? 105 : 24) : -Infinity,
+      "forward-artillery": (unit?.originalId||unit?.id) === "guncannon" ? 25 + (state.rescuedGarrisons?.[unit.team] || 0) * 14 : -Infinity,
+      "last-shot-counts": (unit?.originalId||unit?.id) === "gundam" && attacks.length ? 72 : -Infinity,
       "rookies-momentum": attacks.length ? 58 : -Infinity,
       "lock-down": visibleEnemyUnits.length ? 42 + Math.max(...visibleEnemyUnits.map(sumUpgrades)) * 4 : -Infinity,
-      "rescued-extraction": unit.id === "zaku-line" && ownGarrisons.length ? 96 : -Infinity,
-      "drive-them-back": canReachEnemy(state, unit, 2, data, engine, false) ? 46 : -Infinity,
+      "rescued-extraction": (unit?.originalId||unit?.id) === "zaku-line" && ownGarrisons.length ? 96 : -Infinity,
+      "drive-them-back": canReachEnemy(state, unit, 2, data, engine, false) ? 46 : (engine.reachable(state,unit,2).size ? 18 : -Infinity),
       "sudden-pressure": suddenPressureTargets ? suddenPressureTargets * 30 : -Infinity,
       "breaking-line": visibleEnemyUnits.length ? 44 + Math.max(...visibleEnemyUnits.map(sumUpgrades)) * 4 : -Infinity,
-      "crimson-execution": ["chars-zaku","red-comet-zaku"].includes(unit.id) && canReachEnemy(state, unit, data.rules.dash.distance + 1, data, engine) ? 76 : -Infinity,
-      "berserk": unit.id==="eva-01"&&unit.hp>1&&unit.hp<=5?88:-Infinity,
-      "jet-scrander": unit.id==="mazinger-z"&&state.units.some(enemy=>enemy.team!==unit.team&&enemy.zone==="board")?48:-Infinity,
-      "gundam-go": (()=>{
+      "crimson-execution": ["chars-zaku","red-comet-zaku"].includes((unit?.originalId||unit?.id)) && canReachEnemy(state, unit, data.rules.dash.distance + 1, data, engine) ? 76 : -Infinity,
+      "berserk": (unit?.originalId||unit?.id)==="eva-01"&&unit.hp>1&&unit.hp<=5?88:-Infinity,
+      "jet-scrander": (unit?.originalId||unit?.id)==="mazinger-z"&&state.units.some(enemy=>enemy.team!==unit.team&&enemy.zone==="board")?48:-Infinity,
+      "gundam-go": card.id==="gundam-go"?(()=>{
         const allies=state.units.filter(ally=>ally.team===unit.team&&ally.zone==="board");
         const gain=allies.reduce((sum,ally)=>{
           const reachable=engine.reachable(state,ally,1);
@@ -510,33 +627,66 @@
           return sum+Math.max(0,(best?.score??current)-current);
         },0);
         return allies.length>=2&&gain>4?52+Math.min(28,gain):-Infinity;
-      })(),
+      })():-Infinity,
       "kira-kira": attacks.length ? 64 : -Infinity,
-      "renewed-power": attacks.length ? 54 : 20,
-      "armor-upgrade": unit.hp<=unit.maxHp*0.55 ? 58 : 34,
-      "heros-might": (state.rescuedGarrisons?.[unit.team]||0)>=3 ? (unit.energy===0?72:unit.energy===1?62:44) : -Infinity,
+      "renewed-power": attacks.length ? 54 : -Infinity,
+      "armor-upgrade": unit.hp<=unit.maxHp*0.55 ? 58 : visibleEnemyUnits.length ? 52 : 28,
+      "heros-might": (state.rescuedGarrisons?.[unit.team]||0)>=3 && [unit.command,unit.command2].some(c=>(c?.energy||0)>0) ? (unit.energy===0?72:unit.energy===1?62:44) : -Infinity,
       "field-engineers": damaged>0 ? Math.min(4,damaged)*18 : -Infinity,
-      "thrust-boosters": (unit.upgrades?.speed||0)===0 ? 44 : 28,
+      "thrust-boosters": (unit.upgrades?.speed||0)===0 && !attacks.length && !engine.carriedObjective(state,unit) ? 52 : 28,
       "armor-shatter": state.units.some(enemy=>enemy.team!==unit.team&&enemy.zone==="board"&&engine.distance(unit,enemy)===1&&!enemy.statuses?.fracture) ? 60 : -Infinity,
-      "ghost-step": (()=>{const reachable=engine.reachable(state,unit,2);const current=positionScore(state,unit,unit.q,unit.r,data,engine);const best=chooseMove(state,unit,reachable.keys(),data,engine,false);return best&&best.score>=current+8?46+Math.min(24,best.score-current):-Infinity;})()
+      "ghost-step": card.id==="ghost-step"?(()=>{const reachable=engine.reachable(state,unit,2);const current=positionScore(state,unit,unit.q,unit.r,data,engine);const best=chooseMove(state,unit,reachable.keys(),data,engine,false);return best&&best.score>=current+8?46+Math.min(24,best.score-current):-Infinity;})():-Infinity
     };
-    return scores[card.id] ?? -Infinity;
+    let score=scores[card.id]??-Infinity;
+    if(hardMode(state)){
+      const strategy=strategicContext(state,unit.team,engine);
+      const risk=exposureAt(state,unit,engine,strategy);
+      const carrying=!!engine.carriedObjective(state,unit);
+      if(card.id==="armor-upgrade"&&risk>0&&strategy.posture==="defend"&&(carrying||unit.hp<=unit.maxHp*.5))score+=16;
+      if(card.id==="field-engineers"&&damaged>=2&&carrying&&risk>0)score+=20;
+      if(card.id==="crimson-execution"&&carrying&&strategy.posture==="defend")score=-Infinity;
+      if(strategy.phase===2&&strategy.remaining<=1){
+        if(card.id==="thrust-boosters"&&state.activation?.advanced)score=-Infinity;
+        if(card.id==="renewed-power"&&!attacks.length)score=-Infinity;
+        if(card.id==="armor-upgrade"&&risk===0)score=-Infinity;
+      }
+    }
+    return score;
   }
 
-  function chooseCommandTactic(state, unit, data, engine) {
+  function chooseCommandTactic(state, unit, data, engine, isLegal = () => true) {
     return (state.hands?.[unit.team] || [])
       .map(id => data.tactics.find(card => card.id === id))
-      .filter(Boolean)
+      .filter(card=>card?.timing==="COMMAND"&&(!card.unitOnly||card.unitOnly===(unit.originalId||unit.id))&&isLegal(card))
       .map(card => ({ card, score: commandTacticScore(state, unit, card, data, engine) }))
-      .filter(choice => choice.score >= 32)
+      .filter(choice => choice.score >= (hardMode(state)?52:50))
       .sort((a, b) => b.score - a.score)[0]?.card || null;
+  }
+
+  function strategicPrimary(state,unit,attack,dashChoice,currentScore,data,engine){
+    if(!hardMode(state))return null;
+    const strategy=strategicContext(state,unit.team,engine);
+    const carrying=!!engine.carriedObjective(state,unit);
+    const risk=exposureAt(state,unit,engine,strategy);
+    // A safe carrier need not buy a low-value attack with Timeline. A threatening
+    // enemy or a valuable kill/steal is still a reason to shoot.
+    const attackValue=attack?.score??-Infinity;
+    const targetCarrier=!!(attack&&engine.carriedObjective(state,attack.target));
+    const highValue=attack&&(attack.killChance>=.35||targetCarrier&&strategy.posture==="attack"||attack.tactic?.id==="claiming-vengeance"&&engine.objectiveCandidates(state,unit,attack.target).length);
+    if(dashChoice&&!carrying){
+      const gain=dashChoice.score-currentScore;
+      const dashValue=gain-14;
+      if(gain>=20&&(!attack||!highValue&&dashValue>Math.max(0,attackValue)*.65))return "dash";
+    }
+    if(attack&&!highValue&&strategy.posture==="defend"&&strategy.urgency>=.65&&risk===0&&attackValue<18)return "hold";
+    return null;
   }
 
   function chooseModeTarget(state, unit, mode, data, engine) {
     const targets = [...(mode.targets || [])].map(value => {
       const [q, r] = engine.fromKey(value);
       const targetUnit = state.units.find(candidate => candidate.zone !== "reserve" && candidate.q === q && candidate.r === r);
-      const garrison = state.garrisons.find(candidate => candidate.q === q && candidate.r === r);
+      const garrison = state.garrisons.find(candidate => candidate.q === q && candidate.r === r)||engine.rwsAt(state,q,r);
       const objective = state.objectives.find(candidate => candidate.q === q && candidate.r === r);
       let score = positionScore(state, unit, q, r, data, engine);
       if (targetUnit) {
@@ -598,9 +748,31 @@
     return ["strength", "shield", "speed"].sort((a, b) => (target.upgrades?.[b] || 0) - (target.upgrades?.[a] || 0))[0];
   }
 
+  function attackBoostValue(state, attacker, targets, weapon, engine, extraDice=3, defense=false) {
+    return targets.reduce((sum,target)=>{
+      const base=attackOutcomeStats(state,attacker,target,weapon,engine);
+      if(defense){
+        // Expected useful prevention, with extra value for a threatened unit.
+        return Math.min(2,base.expectedTaken)*10+base.killChance*(target.vp||2)*8;
+      }
+      const boosted=attackOutcomeStats(state,attacker,target,{...weapon,tacticStrengthBonus:(weapon.tacticStrengthBonus||0)+extraDice},engine);
+      return sum+Math.max(0,boosted.usefulDamage-base.usefulDamage)*10+Math.max(0,boosted.killChance-base.killChance)*(target.vp||2)*24;
+    },0);
+  }
+
+  function damageCardValue(target, rawDamage, delta, engine, state) {
+    const shield=Math.max(0,(target.upgrades?.shield||0)-(target.inactiveShields||0));
+    const hp=Math.max(0,target.hp||0);
+    const before=Math.max(0,rawDamage-shield),after=Math.max(0,rawDamage+delta-shield);
+    const swing=Math.abs(Math.min(hp,before)-Math.min(hp,after));
+    const lethal=(before>=hp)!==(after>=hp);
+    return swing*10+(lethal?(target.vp||2)*24+(engine.carriedObjective(state,target)?100:0):0);
+  }
+
   function shouldUseResponse(card, context = {}) {
     if (!card) return false;
     if (card.id === "federation-shield") {
+      if(context.blockValue!==undefined)return context.blockValue>=18;
       const damage = Math.max(0, context.damage || 0);
       const activeShields = Math.max(0, context.activeShields || 0);
       const effectiveDamage = Math.max(0, context.effectiveDamage ?? (damage - activeShields));
@@ -619,20 +791,24 @@
       const damage=Math.max(0,context.attackRollDamage??context.damage??0);
       return damage<Math.max(2,dice*0.55);
     }
-    if(card.id==="breaking-blow")return (context.targets||1)>1||(context.targetUpgrades||0)>0;
-    if(card.id==="limiter-release")return true;
-    if(card.id==="strikethrough")return (context.damage||0)>0;
+    if(card.id==="breaking-blow")return (context.targets||1)>1||(context.targetUpgrades||0)>0||(context.breakingBlowValue||0)>=22;
+    if(card.id==="limiter-release"||card.id==="linked-strike")return context.attackBoostValue===undefined?true:context.attackBoostValue>=18;
+    if(card.id==="interception")return (context.challengeGain||0)>=3;
+    if(card.id==="bit-shield")return context.blockValue===undefined?((context.damage||0)>=2||(context.damage||0)>=(context.hp??Infinity)):context.blockValue>=18;
+    if(card.id==="strikethrough")return context.strikethroughValue===undefined?(context.damage||0)>0:context.strikethroughValue>=18;
+    if(card.id==="target-reacquisition")return (context.misses||0)>=2;
+    if(card.id==="grunts-guard")return context.blockValue===undefined?((context.damage||0)>=2||(context.damage||0)>=(context.hp??Infinity)):context.blockValue>=18;
     if(card.id==="quick-block"){
       const damage=Math.max(0,context.damage||0), hp=Number.isFinite(context.hp)?context.hp:Infinity;
-      return damage>=2||damage>=hp;
+      return context.blockValue===undefined?(damage>=2||damage>=hp):context.blockValue>=18;
     }
-    if(card.id==="neutralize")return context.attackerAlive!==false;
+    if(card.id==="neutralize")return context.attackerAlive!==false&&(context.neutralizeValue===undefined||context.neutralizeValue>=18);
     if(card.id==="iron-blooded-tenacity")return true;
     if (["iron-grip", "shield-recovery", "logistics-relay", "exploited-chaos"].includes(card.id)) return true;
     return false;
   }
 
-  const api = { attacksFrom, tacticAttacksFrom, chooseAttack, positionScore, chooseMove, chooseObjectiveMove, objectiveOpportunityAt, commandTacticScore, chooseCommandTactic, chooseModeTarget, choosePushDirection, choosePullDirection, chooseUpgrade, shouldUseResponse };
+  const api = { strategicContext, strategicPrimary, attackBoostValue, damageCardValue, attacksFrom, tacticAttacksFrom, chooseAttack, positionScore, chooseMove, chooseObjectiveMove, objectiveOpportunityAt, commandTacticScore, chooseCommandTactic, chooseModeTarget, choosePushDirection, choosePullDirection, chooseUpgrade, shouldUseResponse };
   root.GA_AI = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);
