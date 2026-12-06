@@ -38,9 +38,41 @@ function render(){
  dialog.querySelector('#ct-filter')?.addEventListener('change',e=>{filter=e.target.value;render();});dialog.querySelector('#ct-kind')?.addEventListener('change',e=>{kind=e.target.value;render();});dialog.querySelector('#ct-search')?.addEventListener('input',e=>{if(e.isComposing)return;search=e.target.value;const start=e.target.selectionStart,end=e.target.selectionEnd,scroll=dialog.querySelector('.ct-body').scrollTop;render();const field=dialog.querySelector('#ct-search');field.focus({preventScroll:true});field.setSelectionRange(start,end);dialog.querySelector('.ct-body').scrollTop=scroll;});dialog.querySelector('#ct-search')?.addEventListener('compositionend',e=>{e.target.dispatchEvent(new Event('input'));});
 }
 async function raster(file){if(file.size>15*1024*1024||!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error(tr('Choose PNG, JPG or WebP up to 15 MB.','เลือกรูป PNG, JPG หรือ WebP ไม่เกิน 15 MB'));const url=URL.createObjectURL(file);try{const im=new Image();im.src=url;try{await im.decode();}catch(_){throw Error(tr('Could not decode image. Choose a valid PNG, JPG or WebP.','ไม่สามารถอ่านรูปภาพได้ กรุณาเลือกไฟล์ PNG, JPG หรือ WebP ที่ถูกต้อง'));}const s=Math.min(im.naturalWidth,im.naturalHeight);if(!s)throw Error(tr('Invalid image','รูปภาพไม่ถูกต้อง'));const cv=document.createElement('canvas');cv.width=cv.height=256;cv.getContext('2d').drawImage(im,(im.naturalWidth-s)/2,(im.naturalHeight-s)/2,s,s,0,0,256,256);let out=cv.toDataURL('image/webp',.82);if(!C.safeIcon(out))out=cv.toDataURL('image/png');if(!C.safeIcon(out))throw Error(tr('Image is too large after resizing.','ภาพมีขนาดใหญ่เกินไป'));return out;}finally{URL.revokeObjectURL(url);}}
-function preview(t){const p=document.createElement('dialog');p.className='ct-preview-dialog';p.dataset.noLocalize='';p.innerHTML=`<button type="button" aria-label="Close">×</button><img src="${img(t)}" alt="${esc(t.name)}">`;document.body.append(p);p.querySelector('button').onclick=()=>p.close();p.addEventListener('close',()=>p.remove());p.showModal();}
+// The Classic DEMO art has no EN variant. Each 750 × 1050 card has its own
+// description rectangle, measured on the original art (not the thumbnail).
+const classicTacticRects={
+ 'breaking-line':[50,628,735,882,'#131929'],
+ 'built-to-last':[54,630,730,840,'#201d30'],
+ 'drive-them-back':[65,642,730,845,'#050d1a'],
+ 'entrenched-position':[78,587,725,830,'#191932'],
+ 'exploited-chaos':[55,686,730,844,'#0b1628'],
+ 'federation-shield':[62,650,730,812,'#051223'],
+ 'forward-artillery':[70,608,730,830,'#19142b'],
+ 'iron-grip':[76,646,730,790,'#58190d'],
+ 'last-shot-counts':[58,645,735,884,'#1a1939'],
+ 'lock-down':[50,570,735,858,'#201d32'],
+ 'logistics-relay':[65,655,730,825,'#101721'],
+ 'rescued-extraction':[65,648,730,850,'#051330'],
+ 'return-fire':[60,628,730,872,'#010a13'],
+ 'rookies-momentum':[55,598,730,820,'#101624'],
+ 'shattered-formation':[50,638,735,879,'#0c131d'],
+ 'shield-recovery':[62,644,730,825,'#091723'],
+ 'sudden-pressure':[57,665,735,865,'#080e1a']
+};
+function previewArt(t,isTactic){
+ const image=`<img src="${img(t)}" alt="${esc(t.name)}">`;
+ const rect=isTactic&&root.GA_I18N?.language==='en'&&t.card.startsWith('assets/cards/tactics/classic/')&&root.GA_I18N.cardPath(t.card)===t.card&&t.textEn&&classicTacticRects[t.id];
+ if(!rect)return image;
+ const [x,y,right,bottom,color]=rect;
+ // Preserve the status reminders printed on these two Thai DEMO cards.
+ const reminder={'lock-down':'Slow: This unit can Move 0 hexes on its next activation.','breaking-line':'Fracture: If this unit takes 3 or more damage from a single attack, it takes 3 additional damage.'}[t.id];
+ const pct=(value,total)=>(value/total*100).toFixed(4)+'%';
+ const style=`left:${pct(x,750)};top:${pct(y,1050)};width:${pct(right-x,750)};height:${pct(bottom-y,1050)};background:${color}`;
+ return `<div class="ct-preview-classic-en">${image}<div class="ct-classic-en-text" lang="en" style="${style}"><span>${esc(t.textEn)}${reminder?`<small class="ct-classic-en-reminder">${esc(reminder)}</small>`:''}</span></div></div>`;
+}
+function preview(t,isTactic=false){const p=document.createElement('dialog');p.className='ct-preview-dialog';p.dataset.noLocalize='';p.innerHTML=`<button type="button" aria-label="Close">×</button>${previewArt(t,isTactic)}`;document.body.append(p);p.querySelector('button').onclick=()=>p.close();p.addEventListener('close',()=>p.remove());p.showModal();}
 function closeEditor(){if(pending)return;checkpoint();dialog.close();draft=null;refresh();}
-function editAction(action){if(pending)return;const [cmd,id]=action.split(':');if(cmd==='close'){closeEditor();return;}if(cmd==='preview-unit'||cmd==='preview-tactic'){preview(cmd==='preview-unit'?C.U.get(id):C.T.get(id));return;}if(cmd==='back'){step=Math.max(0,step-1);search="";checkpoint();render();return;}if(cmd==='next'){const issue=step===0?C.unitIssue(draft.units):C.deckIssue(draft.units,draft.deck);if(issue){error(issue);return;}step++;search="";checkpoint();render();return;}if(cmd==='save'){const issue=C.validate(draft);if(issue){error(issue);return;}if(draftConflict){error(tr('Draft changed in another tab. Save is blocked to protect both versions.','ร่างถูกแก้ในอีกแท็บ จึงระงับการบันทึกเพื่อป้องกันข้อมูลทับกัน'));return;}const commit=()=>{if(persist(slot,C.clean(draft),savedBase)){forgetDraft(slot,draftBase);draft=null;dialog.close();refresh();}};if(slots[slot])promptGame(slots[slot].corrupted?tr('Overwrite corrupted data? This will replace the original stored data.','บันทึกทับข้อมูลเสียหายหรือไม่? ข้อมูลเดิมจะถูกแทนที่'):tr('Overwrite this slot?','บันทึกทับสล็อตนี้หรือไม่?'),commit);else commit();return;}
+function editAction(action){if(pending)return;const [cmd,id]=action.split(':');if(cmd==='close'){closeEditor();return;}if(cmd==='preview-unit'||cmd==='preview-tactic'){preview(cmd==='preview-unit'?C.U.get(id):C.T.get(id),cmd==='preview-tactic');return;}if(cmd==='back'){step=Math.max(0,step-1);search="";checkpoint();render();return;}if(cmd==='next'){const issue=step===0?C.unitIssue(draft.units):C.deckIssue(draft.units,draft.deck);if(issue){error(issue);return;}step++;search="";checkpoint();render();return;}if(cmd==='save'){const issue=C.validate(draft);if(issue){error(issue);return;}if(draftConflict){error(tr('Draft changed in another tab. Save is blocked to protect both versions.','ร่างถูกแก้ในอีกแท็บ จึงระงับการบันทึกเพื่อป้องกันข้อมูลทับกัน'));return;}const commit=()=>{if(persist(slot,C.clean(draft),savedBase)){forgetDraft(slot,draftBase);draft=null;dialog.close();refresh();}};if(slots[slot])promptGame(slots[slot].corrupted?tr('Overwrite corrupted data? This will replace the original stored data.','บันทึกทับข้อมูลเสียหายหรือไม่? ข้อมูลเดิมจะถูกแทนที่'):tr('Overwrite this slot?','บันทึกทับสล็อตนี้หรือไม่?'),commit);else commit();return;}
  const body=dialog.querySelector('.ct-body'),scroll=body?.scrollTop||0;
  if(cmd==='add-unit'){if(draft.units.length<3&&(!draft.units.includes(id)||C.traits(id).includes('Mass Produced')))draft.units.push(id);}
  if(cmd==='remove-unit')draft.units.splice(Number(id),1);
