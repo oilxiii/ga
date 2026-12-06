@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict'),C=require('../custom-teams');
+let count=0;const test=(n,f)=>{f();count++;console.log('✓ '+n)};
+const store=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)}};
+const units=['aerial','gundam-vidar','red-comet-zaku'],deck=C.autoDeck(units,()=>.5),icon='data:image/png;base64,AAAA',team={name:'Draft team',units,deck,icon};
+test('Incomplete draft saves and restores without registering a playable team',()=>{const s=store();C.saveDraft(0,{team:{name:'',units:units.slice(0,1),deck:[],icon:''},step:0},s);assert.equal(C.loadDraft(0,s).team.units.length,1);assert.equal(C.load(s)[0],null);});
+test('Three units and seven tactics restore at step 1',()=>{const s=store(),t={...team,deck:deck.slice(0,7)};C.saveDraft(0,{team:t,step:1},s);assert.deepEqual(C.loadDraft(0,s),{team:t,step:1});});
+test('Name, icon and all cards restore at step 2',()=>{const s=store();C.saveDraft(0,{team,step:2},s);assert.deepEqual(C.loadDraft(0,s),{team,step:2});});
+test('Drafts independent of committed slots and each other',()=>{const s=store();C.save([team],s);C.saveDraft(0,{team:{...team,name:'New name'},step:2},s);C.saveDraft(1,{team:{...team,name:'Other'},step:2},s);assert.equal(C.load(s)[0].name,'Draft team');assert.equal(C.loadDraft(0,s).team.name,'New name');assert.equal(C.loadDraft(1,s).team.name,'Other');});
+test('Clear only the specified draft, never the saved team',()=>{const s=store();C.save([team],s);for(let i=0;i<2;i++)C.saveDraft(i,{team,step:2},s);C.clearDraft(0,s);assert.equal(C.loadDraft(0,s),null);assert.deepEqual(C.loadDraft(1,s).team,team);assert.deepEqual(C.load(s)[0],team);});
+test('Corrupt or excluded entries are sanitized and stage rolled back',()=>{const s=store();C.saveDraft(2,{team:{...team,units:['aerial','aerial','eva-01'],deck:['not-a-card',...deck],icon:'javascript:alert(1)'},step:2},s);const r=C.loadDraft(2,s);assert.deepEqual(r.team.units,['aerial']);assert.equal(r.step,0);assert.equal(r.team.icon,'');assert(r.team.deck.every(id=>C.eligible(C.T.get(id),r.team.units)));});
+test('Storage failure does not silently report success',()=>{const s={getItem(){throw Error('blocked')},setItem(){throw Error('quota')},removeItem(){throw Error('blocked')}};assert.equal(C.loadDraft(0,s),null);assert.throws(()=>C.saveDraft(0,{team,step:2},s));assert.throws(()=>C.clearDraft(0,s));});
+test('Backward navigation persists exact valid step without losing selections',()=>{const s=store();for(const step of [2,1,0]){C.saveDraft(4,{team,step},s);assert.deepEqual(C.loadDraft(4,s),{team,step});}});
+console.log(`${count} draft checks passed`);
