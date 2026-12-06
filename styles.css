@@ -3020,18 +3020,20 @@ html[lang=en] .modal-card p,html[lang=en] .rules-list li{overflow-wrap:anywhere;
 .ct-body:has(.ct-tactic-grid){overflow-anchor:none;scroll-behavior:auto}
 .ct-tactic-grid .ct-preview img{aspect-ratio:5 / 7;height:auto;object-fit:contain}
 
-/* Beta15.7.12: compact, translucent mobile commands without hiding Unit Status. */
+/* Beta15.7.13: restore original full-height command menu, with a single
+   slightly translucent background. The map/page scrolls, not the menu. */
+.command-dock { max-height:none; overflow:visible; overscroll-behavior:auto; background:rgba(6,17,29,.90); }
+.command-dock .unit-command-menu:not(.char-kick-menu),
+.command-dock .unit-status-panel { background:transparent; }
+.command-dock .unit-command-menu.char-kick-menu { background:rgba(105,8,24,.60); }
+.command-dock.context-narrow:not(.context-selecting) .unit-command-menu { order:0; }
+.command-dock.context-narrow:not(.context-selecting) .unit-status-panel { order:1; }
+.command-dock .command-item > span { min-width:0; overflow-wrap:break-word; }
+.command-dock .command-item small { min-width:0; overflow-wrap:normal; word-break:normal; line-height:1.2; }
 .command-dock .command-item[data-menu-action="end"] > span { flex:0 0 auto; white-space:nowrap; overflow-wrap:normal; word-break:normal; }
-.command-dock .command-item small { min-width:0; overflow-wrap:break-word; }
-.command-dock.context-compact { background:rgba(6,17,29,.88); box-shadow:0 5px 16px #0007; }
-/* Use one translucent layer, rather than stacking two opaque backgrounds. */
-.command-dock.context-compact .unit-command-menu:not(.char-kick-menu),
-.command-dock.context-compact .unit-status-panel { background:transparent; }
-.command-dock.context-compact .unit-command-menu.char-kick-menu { background:rgba(105,8,24,.60); }
-.command-dock.context-compact.context-narrow:not(.context-selecting) .unit-command-menu { order:0; }
-.command-dock.context-compact.context-narrow:not(.context-selecting) .unit-status-panel { order:1; }
-.command-dock.context-compact .command-caption { gap:5px; padding:4px 5px 6px; letter-spacing:.07em; }
-.command-dock.context-compact .command-item { min-height:44px; padding:5px 6px; }
-.command-dock.context-compact .command-item > span { min-width:0; overflow-wrap:break-word; }
-.command-dock.context-compact .command-item[data-menu-action="end"] > span { white-space:nowrap; overflow-wrap:normal; }
-.command-dock.context-compact .command-item small { line-height:1.2; }
+/* Keep long metadata on whole words instead of breaking COMMAND into D. */
+.command-dock .command-item small { flex:0 1 auto; }
+@media (max-width:720px) {
+  .command-dock .command-item { min-height:38px; padding:5px 6px; }
+  .command-dock .command-caption { gap:5px; padding:4px 5px 6px; }
+}
