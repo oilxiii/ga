@@ -2965,3 +2965,15 @@ html[lang=en] .modal-card p,html[lang=en] .rules-list li{overflow-wrap:anywhere;
 .ct-classic-en-text{position:absolute;box-sizing:border-box;padding:1.25cqw 1.6cqw;display:flex;align-items:center;color:#f4f7fc;font-family:Arial,sans-serif;font-weight:600;font-size:4.15cqw;line-height:1.2;text-align:left;overflow-wrap:break-word;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
 
 .ct-classic-en-reminder{display:block;font-size:.72em;line-height:1.16;margin-top:.5em;color:#d9e2f1;font-weight:500}
+
+/* Beta15.7.7 — landscape Classic DEMO unit English descriptions. */
+.ct-preview-unit-en{position:relative;width:min(85vw,122dvh,900px);container-type:inline-size;flex:none}
+.ct-preview-dialog .ct-preview-unit-en img{display:block;width:100%;height:100%;max-width:none;max-height:none;object-fit:fill}
+.ct-unit-en-text{position:absolute;box-sizing:border-box;background:#fff;color:#111;text-align:left;display:flex;flex-direction:column;justify-content:flex-start;gap:.35cqw;padding:.25cqw .45cqw;overflow:auto;scrollbar-width:thin;font:600 1.95cqw/1.13 Arial,sans-serif;overflow-wrap:break-word;overscroll-behavior:contain}
+.ct-unit-en-text>div{margin:0;flex:none}
+.ct-unit-en-text small{font-size:.84em;line-height:1.1;font-weight:500}
+.ct-unit-en-tag,.ct-unit-en-energy{display:inline-block;font-weight:800;font-size:.83em;line-height:1.15;padding:.08em .32em;margin:0 .28em .08em 0;color:white;background:#21567e;vertical-align:baseline}
+.ct-unit-en-tag.critical,.ct-unit-en-energy{background:#e8b323;color:#251800}
+.ct-unit-en-tag.roll,.ct-unit-en-tag.ongoing{background:#23764c}
+.ct-unit-en-tag.command{background:#304a86}.ct-unit-en-tag.response{background:#ae491b}
+.ct-unit-en-ability{font-size:1.9cqw}

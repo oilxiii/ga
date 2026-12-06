@@ -59,8 +59,52 @@ const classicTacticRects={
  'shield-recovery':[62,644,730,825,'#091723'],
  'sudden-pressure':[57,665,735,865,'#080e1a']
 };
+// Classic unit cards are landscape (600x400 or 595x397). Rectangles are
+// measured on the original cards; keep the printed names, stats and art.
+const classicUnitLayouts={
+ 'guncannon':{size:[595,397],weapons:[
+  [17,195,294,265,[['Critical','Apply Slow to the target. (Its next Move is 0 hexes.)']]],
+  [308,190,580,265,[['Critical',''],['After Combat Damage','You may Dash at TL 0, then Rescue 1 adjacent allied Garrison at TL 0.']]]],
+  abilities:[[18,291,204,383,'command'],[216,291,395,376,'ongoing']]},
+ 'gundam':{size:[600,400],weapons:[
+  [15,184,300,276,[['After Attack Roll','Destroy 1 Shield Upgrade on the target.'],['Critical',''],['After Combat Damage','Gain 1 Strength Upgrade.']]],
+  [315,226,581,275,[['Critical','Damage +2.']]]],
+  abilities:[[18,302,206,388,'command'],[215,302,395,386,'ongoing']]},
+ 'guntank':{size:[600,400],weapons:[
+  [17,184,304,278,[['','Damage +1 when attacking an enemy on or adjacent to an Objective.'],['Critical',''],['After Combat Damage','Apply Fracture to the target. (If an attack deals 3 or more damage, take 3 additional damage.)']]],
+  [318,183,593,278,[['','Ignore Line of Sight.'],['Critical','Apply Slow to the target. (Its next Move is 0 hexes.)']]]],
+  abilities:[[18,301,207,388,'command'],[217,301,396,388,'ongoing']]},
+ 'chars-zaku':{size:[600,400],weapons:[
+  [18,197,294,277,[['Critical',''],['After Combat Damage','Apply Fracture to the target. (If an attack deals 3 or more damage, take 3 additional damage.)']]],
+  [313,198,580,275,[['Critical',''],['After Combat Damage','You may Dash at TL 0.']]]],
+  abilities:[[24,302,205,375,'command'],[216,302,390,375,'ongoing'],[402,302,578,371,'response']]},
+ 'zaku-line':{size:[595,397],weapons:[
+  [13,184,287,272,[['After Combat Damage','Deal Damage 0 to each enemy adjacent to the target.'],['Critical','Damage +1 to those adjacent enemies.']]],
+  [303,227,584,271,[['Critical','Damage +1 for each Garrison you have rescued.']]]],
+  abilities:[[16,300,196,381,'command'],[208,300,385,381,'response']]},
+ 'zaku-enforcer':{size:[600,400],weapons:[
+  [12,233,297,277,[['Critical','Push the target 2 hexes.']]],
+  [311,191,594,276,[['After Attack Roll','Destroy 1 Upgrade on the target.'],['Critical','Apply Slow to the target. (Its next Move is 0 hexes.)']]]],
+  abilities:[[10,305,198,387,'command'],[206,305,393,387,'ongoing']]}
+};
+const classicUnitReminders={
+ 'guncannon':{command:'Fracture: If an attack deals 3 or more damage to the unit, it takes 3 additional damage.'},
+ 'guntank':{ongoing:'A normal hit on 4+ becomes a hit on 3+.'},
+ 'zaku-enforcer':{ongoing:'Roll 1 additional die.'}
+};
+function classicUnitPreview(t,image){
+ const layout=classicUnitLayouts[t.id];
+ if(!layout||!t.card.startsWith('assets/cards/units/classic/')||root.GA_I18N?.language!=='en'||root.GA_I18N.cardPath(t.card)!==t.card)return image;
+ const [w,h]=layout.size,pct=(v,total)=>(v/total*100).toFixed(4)+'%';
+ const box=(r,body,kind)=>{const [x,y,right,bottom]=r;return `<div lang="en" class="ct-unit-en-text ct-unit-en-${kind}" style="left:${pct(x,w)};top:${pct(y,h)};width:${pct(right-x,w)};height:${pct(bottom-y,h)}">${body}</div>`;};
+ const tag=(label)=>label?`<b class="ct-unit-en-tag ${label==='Critical'?'critical':label==='COMMAND'?'command':label==='ONGOING'?'ongoing':label==='RESPONSE'?'response':label==='After Attack Roll'?'roll':'combat'}">${esc(label)}</b>`:'';
+ const weapons=layout.weapons.map(r=>box(r,r[4].map(([label,text])=>`<div>${tag(label)}${text?`<span>${esc(text)}</span>`:''}</div>`).join(''),'weapon'));
+ const abilities=layout.abilities.map(r=>{const kind=r[4],a=t[kind],reminder=classicUnitReminders[t.id]?.[kind];return box(r,`<div>${tag(kind.toUpperCase())}${kind==='command'?`<b class="ct-unit-en-energy">Energy ${esc(a.energy)}</b>`:''}</div><div>${esc(a.textEn)}</div>${reminder?`<small>${esc(reminder)}</small>`:''}`,'ability');});
+ return `<div class="ct-preview-unit-en" style="aspect-ratio:${w}/${h}">${image}${weapons.join('')}${abilities.join('')}</div>`;
+}
 function previewArt(t,isTactic){
  const image=`<img src="${img(t)}" alt="${esc(t.name)}">`;
+ if(!isTactic)return classicUnitPreview(t,image);
  const rect=isTactic&&root.GA_I18N?.language==='en'&&t.card.startsWith('assets/cards/tactics/classic/')&&root.GA_I18N.cardPath(t.card)===t.card&&t.textEn&&classicTacticRects[t.id];
  if(!rect)return image;
  const [x,y,right,bottom,color]=rect;
