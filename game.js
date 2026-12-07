@@ -2891,7 +2891,7 @@
       if (target) {if(onDeclare)onDeclare();resolveAttack(unit,target,weapon,{free,onComplete});}
       else if (garrison) {if(onDeclare)onDeclare();resolveGarrisonAttack(unit,garrison,weapon,{free,onComplete});}
     } else if (mode.type==="select-unit") {
-      const target=E.unitAt(state,q,r); const callback=mode.callback; mode=null;
+      const target=mode.includeNonUnits?E.allEnemies(state,unit).find(t=>t.q===q&&t.r===r):E.unitAt(state,q,r); const callback=mode.callback; mode=null;
       if (target) callback(target);
       renderAll();
     } else if (mode.type==="select-garrison") {
@@ -4251,15 +4251,21 @@
       startMoveFor(unit,2,0,"Alaya-Vijnana Type E",moved=>{spend();unit.tempStrength+=1;afterUnitMove(unit,"ability",()=>{addLog("Alaya-Vijnana Type E: Strength +1 จนจบ Activation");renderAll();},moved);},{allowStay:true});
     }
     else if((unit?.originalId||unit?.id)==="gundam-vidar"){
-      const adjacent=E.livingEnemies(state,unit).filter(enemy=>E.distance(unit,enemy)===1);
-      if(!adjacent.length){addLog("Hunter’s Edge: ไม่มี Unit ศัตรูที่อยู่ติดกัน");menuOpen=true;renderAll();return;}
-      selectEnemy(unit,1,"Hunter’s Edge: เลือก Unit ศัตรูที่อยู่ติดกัน",target=>{
+      const adjacent=E.allEnemies(state,unit).filter(enemy=>E.distance(unit,enemy)===1);
+      if(!adjacent.length){addLog("Hunter’s Edge: ไม่มีศัตรูที่อยู่ติดกัน");menuOpen=true;renderAll();return;}
+      selectEnemy(unit,1,"Hunter’s Edge: เลือกศัตรูที่อยู่ติดกัน",target=>{
         spend();
         beginPushDirection(unit,target,2,()=>{
+          // A collision can already have removed the target. Never award VP twice.
+          if(target.entityType==="rws"||!target.weapons){
+            const present=target.entityType==="rws"?target.zone==="board":state.garrisons.includes(target);
+            if(present){const impact=damageGarrison(unit,target,1,"Hunter’s Edge");playDamageFeedback({to:{q:impact.q,r:impact.r},garrison:true,destroyed:impact.destroyed});}
+            renderAll();return;
+          }
           if(target.zone!=="board"){renderAll();return;}
           damageUnitResolved(unit,target,1,"Hunter’s Edge","direct",()=>renderAll());
         },"Hunter’s Edge");
-      },enemy=>adjacent.includes(enemy),{required:true});
+      },enemy=>adjacent.includes(enemy),{required:true,includeNonUnits:true,ignoreLos:true});
     }
     else if((unit?.originalId||unit?.id)==="barbatos-lupus-rex"&&slot===2){
       const legalMove=E.reachable(state,unit,2);
@@ -4293,9 +4299,9 @@
   }
 
   function selectEnemy(unit,range,hint,callback,filter=()=>true,options={}) {
-    const targets=E.livingEnemies(state,unit).filter(x=>E.distance(unit,x)<=range&&(options.ignoreLos||E.hasLineOfSight(state,unit,x))&&filter(x));
+    const targets=(options.includeNonUnits?E.allEnemies(state,unit):E.livingEnemies(state,unit)).filter(x=>E.distance(unit,x)<=range&&(options.ignoreLos||E.hasLineOfSight(state,unit,x))&&filter(x));
     if (!targets.length) { addLog(`${hint}: ไม่มีเป้าหมายถูกกติกา`); renderAll(); return false; }
-    mode={type:"select-unit",unitId:unit.id,targets:new Set(targets.map(x=>E.key(x.q,x.r))),returnMenu:"main",hint,callback,onCancel:options.onCancel,required:!!options.required};menuOpen=true;renderAll();return true;
+    mode={type:"select-unit",unitId:unit.id,targets:new Set(targets.map(x=>E.key(x.q,x.r))),returnMenu:"main",hint,callback,onCancel:options.onCancel,required:!!options.required,includeNonUnits:!!options.includeNonUnits};menuOpen=true;renderAll();return true;
   }
 
   function chooseWhiteBaseUpgrade(target,onChoose) {
@@ -4887,7 +4893,7 @@
     const can2=canUseCommandAbility(unit,command2);
     if((unit?.originalId||unit?.id)==="gundam-vidar"){
       if(can2&&state.objectives.filter(objective=>objective.owner===unit.team).length>=2)return {slot:2,score:55};
-      if(can1&&E.livingEnemies(state,unit).some(target=>E.distance(unit,target)===1))return {slot:1,score:52};
+      if(can1&&E.allEnemies(state,unit).some(target=>E.distance(unit,target)===1))return {slot:1,score:52};
       return null;
     }
     if((unit?.originalId||unit?.id)==="barbatos-lupus-rex"){
