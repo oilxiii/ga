@@ -574,7 +574,7 @@
     const reachable = engine.reachable(state, unit, distance);
     reachable.set(engine.key(unit.q, unit.r), 0);
     const enemies = state.units.filter(target => target.team !== unit.team && target.zone === "board");
-    if (includeGarrisons) enemies.push(...state.garrisons.filter(target => target.team !== unit.team));
+    if (includeGarrisons) enemies.push(...state.garrisons.filter(target => target.team !== unit.team), ...engine.deployedRws(state).filter(target => target.team !== unit.team));
     return [...reachable.keys()].some(value => {
       const [q, r] = engine.fromKey(value);
       return enemies.some(target => engine.distance({ q, r }, target) === 1);

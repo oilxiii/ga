@@ -1983,7 +1983,7 @@
     for(const remote of E.deployedRws(state)){
       const cx=x0+remote.q*dx,cy=y0+(remote.r+(remote.q&1)*.5)*dy,clip=`clip-${remote.id}`;
       defs+=`<clipPath id="${clip}"><circle cx="${cx}" cy="${cy}" r="10.6"></circle></clipPath>`;
-      units+=`<g class="unit-node rws-node" data-q="${remote.q}" data-r="${remote.r}" data-rws-id="${remote.id}"><title>${remote.name} · HP 1 · VP 2</title><circle cx="${cx}" cy="${cy}" r="12" fill="#29323c" stroke="${sideColor(remote.team)}" stroke-width="2.5"/><image href="${remote.icon}" x="${cx-12}" y="${cy-12}" width="24" height="24" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clip})"/><text class="rws-name" x="${cx}" y="${cy+19}" text-anchor="middle">${remote.name}</text>${rwsStatusBadge(remote,cx,cy,12)}</g>`;
+      units+=`<g class="unit-node rws-node ${mode?.type==="char-kick"&&remote.team!==active?.team&&isTargetable(remote.q,remote.r)?"char-kick-victim":""}" data-q="${remote.q}" data-r="${remote.r}" data-rws-id="${remote.id}"><title>${remote.name} · HP 1 · VP 2</title><circle cx="${cx}" cy="${cy}" r="12" fill="#29323c" stroke="${sideColor(remote.team)}" stroke-width="2.5"/><image href="${remote.icon}" x="${cx-12}" y="${cy-12}" width="24" height="24" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clip})"/><text class="rws-name" x="${cx}" y="${cy+19}" text-anchor="middle">${remote.name}</text>${rwsStatusBadge(remote,cx,cy,12)}</g>`;
     }
     if(mode?.type==="ex-hex"&&mode.previewRws&&mode.previewHex){
       const remote=mode.previewRws,{q,r}=mode.previewHex,cx=x0+q*dx,cy=y0+(r+(q&1)*.5)*dy;
@@ -2124,12 +2124,12 @@
       }
       const draftKick=mode.type==="char-kick"&&mode.fromDashDraft;
       const kickUnitTargets=mode.type==="char-kick"?[...state.units].filter(target=>target.zone==="board"&&target.team!==unit.team&&mode.targets?.has(E.key(target.q,target.r))):[];
-      const kickGarrisonTargets=mode.type==="char-kick"?state.garrisons.filter(target=>target.team!==unit.team&&mode.targets?.has(E.key(target.q,target.r))):[];
+      const kickGarrisonTargets=mode.type==="char-kick"?[...state.garrisons,...E.deployedRws(state)].filter(target=>target.team!==unit.team&&mode.targets?.has(E.key(target.q,target.r))):[];
       const dropWarning=mode.type==="move"&&/dash/i.test(mode.label||"")&&E.carriedObjective(state,unit)?'<div class="attack-range-note"><strong>WARNING · DROP OBJECTIVE</strong><small>Dash leaves the carried flag on the starting hex.</small></div>':"";
-      const charKickAlert=mode.type==="char-kick"?`<div class="char-kick-alert"><strong>CHAR KICK</strong><span>DAMAGE 1</span><small>${draftKick?`ทำ Damage เพื่อยืนยัน Dash · TL${movementDraft?.cost??0}`:"เลือก UNIT หรือ GARRISON ศัตรูที่ติดกัน"}</small></div>`:"";
+      const charKickAlert=mode.type==="char-kick"?`<div class="char-kick-alert"><strong>CHAR KICK</strong><span>DAMAGE 1</span><small>${draftKick?`ทำ Damage เพื่อยืนยัน Dash · TL${movementDraft?.cost??0}`:"เลือก UNIT, GARRISON หรือ RWS ศัตรูที่ติดกัน"}</small></div>`:"";
       const kickButtons=mode.type==="char-kick"?[
         ...kickUnitTargets.map(target=>`<button class="command-item char-kick-damage" data-char-kick-unit="${target.id}"><span>ทำ Damage 1</span><small>${target.name}</small></button>`),
-        ...kickGarrisonTargets.map(target=>`<button class="command-item char-kick-damage" data-char-kick-garrison="${target.id}"><span>ทำ Damage 1</span><small>${teamMeta(target.team).short} Garrison</small></button>`)
+        ...kickGarrisonTargets.map(target=>`<button class="command-item char-kick-damage" data-char-kick-garrison="${target.id}"><span>ทำ Damage 1</span><small>${target.entityType==="rws"?target.name:`${teamMeta(target.team).short} Garrison`}</small></button>`)
       ].join(""):"";
       const pushAlert=mode.type==="push-direction"?`<div class="char-kick-alert push-direction-alert"><strong>PUSH</strong><span>UP TO ${mode.remaining} HEX</span><small>เลือก Hex สีแดงที่ไกลจากต้นทางขึ้นทีละช่อง · หรือหยุดได้ทันที</small></div>`:"";
       const pullAlert=mode.type==="pull-target"?`<div class="char-kick-alert push-direction-alert"><strong>PULL</strong><span>UP TO 1 HEX</span><small>เลือก Hex สีแดงที่ใกล้ผู้ดึงขึ้น · หรือเลือก Pull 0 เพื่อไม่เคลื่อนที่</small></div>`:"";
@@ -2148,7 +2148,7 @@
         if(target)resolveCharKickTarget(unit,target,continuation);
       }));
       menu.querySelectorAll("[data-char-kick-garrison]").forEach(button=>button.addEventListener("click",()=>{
-        const target=state.garrisons.find(candidate=>candidate.id===button.dataset.charKickGarrison);
+        const target=[...state.garrisons,...E.deployedRws(state)].find(candidate=>candidate.id===button.dataset.charKickGarrison);
         const continuation=mode?.callback||null;
         if(target)resolveCharKickGarrisonTarget(unit,target,continuation);
       }));
@@ -2898,7 +2898,7 @@
       renderAll();
     } else if (mode.type==="char-kick") {
       const target=E.unitAt(state,q,r);
-      const garrison=state.garrisons.find(item=>item.q===q&&item.r===r&&item.team!==unit.team);
+      const garrison=[...state.garrisons,...E.deployedRws(state)].find(item=>item.q===q&&item.r===r&&item.team!==unit.team);
       const callback=mode.callback;
       if(target&&target.team!==unit.team){
         if(resolveCharKickTarget(unit,target,callback))return;
@@ -2976,7 +2976,8 @@
   function adjacentCharKickTargets(unit) {
     const units=E.livingEnemies(state,unit).filter(target=>E.distance(unit,target)===1);
     const garrisons=state.garrisons.filter(target=>target.team!==unit.team&&E.distance(unit,target)===1);
-    return {units,garrisons,all:[...units,...garrisons]};
+    const rws=E.deployedRws(state).filter(target=>target.team!==unit.team&&E.distance(unit,target)===1);
+    return {units,garrisons,rws,all:[...units,...garrisons,...rws]};
   }
 
   function offerCharKickDraft(unit) {
@@ -2984,7 +2985,7 @@
     if(!draft?.charDash||draft.unitId!==unit.id)return false;
     const targets=adjacentCharKickTargets(unit);
     if(!targets.all.length)return false;
-    addLog(`Char Kick: เลือก Unit หรือ Garrison ศัตรูที่ติดกันเพื่อทำ Damage 1 หรือ Back เพื่อเปลี่ยนจุด Dash`);
+    addLog(`Char Kick: เลือก Unit, Garrison หรือ RWS ศัตรูที่ติดกันเพื่อทำ Damage 1 หรือ Back เพื่อเปลี่ยนจุด Dash`);
     mode={
       type:"char-kick",unitId:unit.id,targets:new Set(targets.all.map(target=>E.key(target.q,target.r))),
       returnMenu:"main",fromDashDraft:true,
@@ -3017,10 +3018,12 @@
   }
 
   function resolveCharKickGarrisonTarget(unit,garrison,continuation=null) {
-    if(!unit||!garrison||garrison.team===unit.team)return false;
+    if(!unit||!garrison||garrison.team===unit.team||E.distance(unit,garrison)!==1)return false;
+    const isRws=garrison.entityType==="rws";
+    if(isRws?!E.deployedRws(state).includes(garrison):!state.garrisons.includes(garrison))return false;
     const draft=movementDraft?.charDash&&movementDraft.unitId===unit.id?movementDraft:null;
     const dealKick=()=>{
-      if(!state.garrisons.some(target=>target.id===garrison.id))return;
+      if(isRws?!E.deployedRws(state).includes(garrison):!state.garrisons.includes(garrison))return;
       const info=damageGarrison(unit,garrison,1,"Char Kick");
       playDamageFeedback({to:{q:info.q,r:info.r},garrison:true,destroyed:info.destroyed});
     };
@@ -3097,8 +3100,8 @@
     if (!options.skipCharKick && ["chars-zaku","red-comet-zaku"].includes((unit?.originalId||unit?.id)) && movementType==="dash"&&!uniCombatBlocked(unit.team)) {
       const targets=adjacentCharKickTargets(unit);
       if (targets.all.length) {
-        addLog(`Char Kick พร้อมใช้งานหลัง Dash — เลือก Unit หรือ Garrison ศัตรูที่ติดกันเพื่อสร้าง Damage 1`);
-        mode={type:"char-kick",unitId:unit.id,targets:new Set(targets.all.map(target=>E.key(target.q,target.r))),returnMenu:"main",hint:"Char Kick: เลือก Unit หรือ Garrison ศัตรูที่ติดกันเพื่อสร้าง Damage 1",callback:()=>resolveMovementResponses(unit,movementType,afterEffects,movementOccurred),onCancel:()=>resolveMovementResponses(unit,movementType,afterEffects,movementOccurred)};
+        addLog(`Char Kick พร้อมใช้งานหลัง Dash — เลือก Unit, Garrison หรือ RWS ศัตรูที่ติดกันเพื่อสร้าง Damage 1`);
+        mode={type:"char-kick",unitId:unit.id,targets:new Set(targets.all.map(target=>E.key(target.q,target.r))),returnMenu:"main",hint:"Char Kick: เลือก Unit, Garrison หรือ RWS ศัตรูที่ติดกันเพื่อสร้าง Damage 1",callback:()=>resolveMovementResponses(unit,movementType,afterEffects,movementOccurred),onCancel:()=>resolveMovementResponses(unit,movementType,afterEffects,movementOccurred)};
         menuOpen=true;
         return;
       }
@@ -4741,7 +4744,7 @@
         const aggressive=/Drive Them Back|Crimson Dash/.test(mode.label||"");
         const enemyPieces=aggressive?[
           ...state.units.filter(target=>target.team!==unit.team&&target.zone==="board"),
-          ...(/Drive Them Back/.test(mode.label||"")?[]:state.garrisons.filter(target=>target.team!==unit.team))
+          ...(/Drive Them Back/.test(mode.label||"")?[]:[...state.garrisons,...E.deployedRws(state)].filter(target=>target.team!==unit.team))
         ]:[];
         const attackKeys=aggressive?[...mode.targets].filter(value=>{const [q,r]=E.fromKey(value);return enemyPieces.some(target=>E.distance({q,r},target)===1);}):[];
         choice=A.chooseMove(state,unit,attackKeys.length?attackKeys:mode.targets,D,E,!!mode.allowStay);

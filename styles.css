@@ -3067,3 +3067,6 @@ html[lang=en] .modal-card p,html[lang=en] .rules-list li{overflow-wrap:anywhere;
   hyphens:none;
   text-align:right;
 }
+
+/* Highlight a legal enemy RWS during Char Kick without changing normal RWS styling. */
+.rws-node.char-kick-victim > circle { stroke:#ff203d; stroke-width:4.5; }

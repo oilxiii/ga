@@ -45,7 +45,7 @@
       ],
       command: { id: "burst-attack", name: "Burst Attack", energy: 1, text: "โจมตีด้วย Heat Hawk โดยใช้ Timeline 0" },
       ongoing: { name: "Three Times Faster", text: "เมื่อ Dash สามารถเคลื่อนที่เพิ่มได้อีก 1 ช่อง" },
-      response: { name: "Char Kick", text: "หลัง Dash สร้าง Damage 1 แก่ Unit ศัตรูหรือ Garrison ศัตรูที่อยู่ติดกัน" }
+      response: { name: "Char Kick", text: "หลัง Dash สร้าง Damage 1 แก่ศัตรูที่อยู่ติดกัน (Unit, Garrison หรือ RWS)" }
     },
     {
       id: "zaku-line", team: "zeon", name: "Zaku II", model: "MS-06", role: "Line Breaker",
@@ -125,7 +125,7 @@
       ],
       command: { id: "checkmate", name: "Checkmate", energy: 1, text: "ได้รับ Accuracy +2 ใน Activation นี้; หลังโจมตีทำลาย Upgrade 1 ชิ้นบนเป้าหมาย" },
       ongoing: { name: "Three Times Faster", text: "เมื่อ Dash สามารถเคลื่อนที่เพิ่มได้อีก 1 ช่อง" },
-      response: { name: "Char Kick", text: "หลัง Dash สร้าง Damage 1 แก่ Unit ศัตรูหรือ Garrison ศัตรูที่อยู่ติดกัน" }
+      response: { name: "Char Kick", text: "หลัง Dash สร้าง Damage 1 แก่ศัตรูที่อยู่ติดกัน (Unit, Garrison หรือ RWS)" }
     },
     {
       id: "gundam-epyon", team: "rival", name: "Gundam Epyon", model: "OZ-13MS", role: "Crimson Cataclysm",
@@ -265,14 +265,14 @@
     "gundam": ["Choose an allied unit within Range 3 with no more than 1 Upgrade. Give it 1 Upgrade of your choice.", "After your Attack Roll, you may re-roll 1 die that missed."],
     "guncannon": ["Apply Fracture to an enemy within Range 3.", "While this unit has at least 2 Upgrades, rolls of 7 and 8 also count as Critical Hits."],
     "guntank": ["Roll 5 dice. For each Critical rolled, deal 1 damage to every enemy within Range 4.", "While this unit has at least 2 Upgrades, gain Accuracy +1."],
-    "chars-zaku": ["Make an additional Heat Hawk attack at TL 0.", "When Dashing, you may move 1 additional hex.", "After Dashing, deal 1 damage to an adjacent enemy unit or enemy Garrison."],
+    "chars-zaku": ["Make an additional Heat Hawk attack at TL 0.", "When Dashing, you may move 1 additional hex.", "After Dashing, deal Damage 1 to an adjacent enemy (Unit, Garrison or RWS)."],
     "zaku-line": ["Move up to 5 hexes toward a damaged enemy unit, ignoring terrain penalties.", "After this unit Rescues a Garrison, you may repair 2 damage on 1 allied unit."],
     "zaku-enforcer": ["Immediately capture an Objective on or adjacent to this unit's hex.", "Gain Strength +1 when attacking a damaged enemy unit."],
     "wing-zero-ew": ["Gain Strength +3 until the end of this activation.", "Rolls of 7 and 8 also count as Critical Hits.", "Ignore terrain and elevation penalties while moving."],
     "gundam-vidar": ["Push an adjacent enemy unit up to 2 hexes, then deal 1 damage to that unit.", "If you control at least 2 Objectives, gain Move +2 and Strength +1 for this activation."],
     "barbatos-lupus-rex": ["If this unit made a Tail Blade attack this activation, it makes an additional Rex Claws attack at Timeline 0.", "Deal 3 damage to this unit to move 2 hexes.", "While this unit has taken at least 6 damage, gain Strength +1. At 12 or more damage, gain another Strength +1."],
     "hero-gundam": ["Move 2 hexes. For this activation, Beam Saber gains Strength +1 for each Garrison your side has Rescued.", "After this unit Rescues a Garrison, gain 1 Energy."],
-    "red-comet-zaku": ["Gain Accuracy +2 for this activation. After attacking, destroy 1 Upgrade on the target.", "When Dashing, you may move 1 additional hex.", "After Dashing, deal 1 damage to an adjacent enemy unit or enemy Garrison."],
+    "red-comet-zaku": ["Gain Accuracy +2 for this activation. After attacking, destroy 1 Upgrade on the target.", "When Dashing, you may move 1 additional hex.", "After Dashing, deal Damage 1 to an adjacent enemy (Unit, Garrison or RWS)."],
     "gundam-epyon": ["Apply Slow to an enemy unit within Range 2.", "Gain Strength +2 when attacking an enemy unit with a status effect.", "Ignore terrain and elevation penalties while moving."],
     "eva-01": ["If this unit has no Shield Upgrades, gain 1 Shield Upgrade.", "This unit ignores Engagement."],
     "mazinger-z": ["Rolls of 6, 7 and 8 also count as Critical Hits for this activation.", "Each time this unit deploys from a Base, gain 1 Shield Upgrade."],
