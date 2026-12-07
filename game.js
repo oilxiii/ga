@@ -158,7 +158,7 @@
   function uniCombatBlocked(team){return (state.uniCombatScopes||[]).some(scope=>E.responsesBlocked(scope.attacker,scope.targets,team));}
   function uniScopedOptions(attacker,targets,options){
     if(options.uniScoped||![attacker,...targets].some(u=>(u?.originalId||u?.id)==="unicorn-gundam"))return options;
-    const scope={attacker,targets};(state.uniCombatScopes||(state.uniCombatScopes=[])).push(scope);let finished=false;
+    const scope={attacker,targets:[...targets]};(state.uniCombatScopes||(state.uniCombatScopes=[])).push(scope);let finished=false;
     return {...options,uniScoped:true,onComplete:()=>{if(finished)return;finished=true;state.uniCombatScopes=(state.uniCombatScopes||[]).filter(x=>x!==scope);options.onComplete?.();}};
   }
   function uniInRange(actor,target,range){return E.distance(actor,target)<=range&&E.hasLineOfSight(state,actor,target);}
@@ -193,9 +193,9 @@
     const targets=E.pathAdjacentTargets(path,E.allEnemies(state,unit));if(!targets.length){done();return;}
     const play=()=>{clearAdvanceUndo(unit);unit.energy--;addLog(`Blitzing Slash: Damage 1 × ${targets.length}`);const queue=targets.slice().sort((a,b)=>Number(b.entityType==="rws")-Number(a.entityType==="rws"));const next=()=>{const t=queue.shift();if(!t){renderAll();done();return;}if(t.weapons&&t.zone!=="board"||t.entityType==="rws"&&t.zone!=="board"||!t.weapons&&!t.entityType&&!state.garrisons.includes(t)){next();return;}exDeal(unit,t,1,"Blitzing Slash",next);};next();};
     clearAdvanceUndo(unit);if(isAiTeam(unit.team)){play();return;}
-    exChoose(unit.team,[{name:`Damage 1 × ${targets.length} (${targets.map(t=>t.name||"Garrison").join(", ")})`}],"Blitzing Slash · Energy 1",play,done);
+    exChoose(unit.team,[{name:`Damage 1 × ${targets.length} (${targets.map(t=>t.name||"Garrison").join(", ")})`}],"Blitzing Slash · Energy 1",play,done,undefined,undefined,"Skip Ability");
   }
-  function uniSupply(unit,done){if(!uniType(unit,"torohachi")||unit.zone!=="board"||uniCombatBlocked(unit.team)){done();return;}const play=()=>{grantUpgrade(unit,"shield",1);addLog("Supply: Shield Upgrade +1");renderAll();done();};if(isAiTeam(unit.team)){play();return;}exChoose(unit.team,[{name:"Shield Upgrade +1"}],"Supply · After Rescue",play,done);}
+  function uniSupply(unit,done){if(!uniType(unit,"torohachi")||unit.zone!=="board"||uniCombatBlocked(unit.team)){done();return;}const play=()=>{grantUpgrade(unit,"shield",1);addLog("Supply: Shield Upgrade +1");renderAll();done();};if(isAiTeam(unit.team)){play();return;}exChoose(unit.team,[{name:"Shield Upgrade +1"}],"Supply · After Rescue",play,done,undefined,undefined,"Skip Ability");}
   function uniRescuePath(unit,path,done){
     const targets=E.pathAdjacentTargets(path,state.garrisons.filter(g=>g.team===unit.team));const next=()=>{const target=targets.shift();if(!target||unit.zone!=="board"){renderAll();done();return;}if(!state.garrisons.includes(target)){next();return;}state.garrisons=state.garrisons.filter(g=>g!==target);state.vp[unit.team]+=D.rules.rescue.vp;E.recordGarrisonRescue(state,unit);addLog(`Critical Rescue: +${D.rules.rescue.vp} VP`);uniSupply(unit,next);};next();
   }
@@ -227,10 +227,10 @@
     }
   }
   function uniOfferSynchrony(attacker,targets,weapon,done){
-    if(E.responsesBlocked(attacker,targets,attacker.team)){done();return;}
+    if(uniCombatBlocked(attacker.team)||E.responsesBlocked(attacker,targets,attacker.team)){done();return;}
     const sources=state.units.filter(u=>uniType(u,"unicorn-gundam")&&u!==attacker&&u.team===attacker.team&&u.zone==="board"&&u.energy>0&&u.upgrades.strength>0&&uniInRange(u,attacker,3));
     if(!sources.length){done();return;}
-    exChoose(attacker.team,sources,"Psycho-Frame Synchrony · Energy 1",u=>{u.energy--;weapon.tacticStrengthBonus=(weapon.tacticStrengthBonus||0)+u.upgrades.strength;addLog(`Psycho-Frame Synchrony: Strength +${u.upgrades.strength}`);renderAll();done();},done,u=>`${u.name} +${u.upgrades.strength}`,u=>u.upgrades.strength);
+    exChoose(attacker.team,sources,"Psycho-Frame Synchrony · Energy 1",u=>{u.energy--;weapon.tacticStrengthBonus=(weapon.tacticStrengthBonus||0)+u.upgrades.strength;addLog(`Psycho-Frame Synchrony: Strength +${u.upgrades.strength}`);renderAll();done();},done,u=>`${u.name} +${u.upgrades.strength}`,u=>u.upgrades.strength,"Skip Ability");
   }
   function uniReacquisition(attacker,defender,weapon,result,done){
     if(!result||result.reacquisitionOffered){done();return;}result.reacquisitionOffered=true;
@@ -242,11 +242,11 @@
     openResponse([card],()=>{closeModal();if(isAiTeam(attacker.team)){apply(choices);return;}const selected=new Set(choices),modal=ensureModal();modal.innerHTML=`<div class="modal-card newtype-modal"><h2>Target Reacquisition</h2><p>เลือก Miss ที่ต้องการทอยใหม่</p><div class="reroll-picker">${choices.map(i=>`<button class="selected" data-reacq="${i}"><span class="die miss">${result.dice[i]}</span><small>Die ${i+1}</small></button>`).join("")}</div><div class="modal-actions"><button class="primary-btn" data-reacq-confirm>Confirm Reroll</button><button class="action-btn" data-reacq-cancel>Cancel</button></div></div>`;modal.classList.add("show");lockResolutionModal(modal);modal.querySelectorAll("[data-reacq]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.reacq);if(selected.has(i))selected.delete(i);else selected.add(i);b.classList.toggle("selected",selected.has(i));});modal.querySelector("[data-reacq-confirm]").onclick=()=>{closeModal();apply([...selected]);};modal.querySelector("[data-reacq-cancel]").onclick=()=>{closeModal();done();};},done,{attacker,defenders:targets,misses:choices.length,damage:result.damage});
   }
   function exUnitId(unit){return unit?.originalId||unit?.id;}
-  function exChoose(owner,options,label,onChoose,onSkip=null,format=x=>x.name||`${x.q},${x.r}`,score=x=>0){
+  function exChoose(owner,options,label,onChoose,onSkip=null,format=x=>x.name||`${x.q},${x.r}`,score=x=>0,skipLabel="‹ Back / Skip"){
     if(!options.length){if(onSkip)onSkip();return false;}
     if(isAiTeam(owner)){const sorted=options.slice().sort((a,b)=>score(b)-score(a));onChoose(sorted[0]);return true;}
     const modal=ensureModal();
-    modal.innerHTML=`<div class="modal-card"><span class="eyebrow">${label}</span><h2>เลือก / SELECT</h2><div class="modal-actions">${options.map((x,i)=>`<button class="primary-btn" data-ex-choice="${i}">${format(x)}</button>`).join("")}${onSkip?'<button class="action-btn" data-ex-skip>‹ Back / Skip</button>':""}</div></div>`;
+    modal.innerHTML=`<div class="modal-card"><span class="eyebrow">${label}</span><h2>เลือก / SELECT</h2><div class="modal-actions">${options.map((x,i)=>`<button class="primary-btn" data-ex-choice="${i}">${format(x)}</button>`).join("")}${onSkip?`<button class="action-btn" data-ex-skip>${skipLabel}</button>`:""}</div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
     modal.querySelectorAll("[data-ex-choice]").forEach(btn=>btn.addEventListener("click",()=>{closeModal();onChoose(options[Number(btn.dataset.exChoice)]);}));
     modal.querySelector("[data-ex-skip]")?.addEventListener("click",()=>{closeModal();onSkip();});return true;
@@ -296,7 +296,7 @@
     exChoose(rws.team,targets,`BEAM SABER DRONES · ${rws.team==="fed"?"PLAYER 1":"PLAYER 2"} · RESPONSE · DAMAGE 1`,target=>{
       addLog(`Beam Saber Drones · RESPONSE: ${target.name} · Damage 1`);
       exDeal(rws,target,1,"Beam Saber Drones",()=>{renderAll();done();});
-    },done,t=>`${t.name} · Damage 1`,exEnemyScore);
+    },done,t=>`${t.name} · Damage 1`,exEnemyScore,"Skip Ability");
   }
   function exPlacementScore(actor,rws,h){
     const friends=state.units.filter(u=>u.team===rws.team&&u.zone==="board"), foes=E.livingEnemies(state,rws);
@@ -359,7 +359,7 @@
     }
   }
   function exOfferChallenge(attacker,targets,done){
-    const side=targets[0]?.team;if(!side||(state.factions?.[side]!=="witch"&&!state.factions?.[side]?.startsWith("custom-"))||E.responsesBlocked(attacker,targets,side)){done();return;}
+    const side=targets[0]?.team;if(!side||(state.factions?.[side]!=="witch"&&!state.factions?.[side]?.startsWith("custom-"))||uniCombatBlocked(side)||E.responsesBlocked(attacker,targets,side)){done();return;}
     const native=E.challengePairs(state,targets,side,true);
     const usePair=(pair,next)=>{
       const a={q:pair.unit.q,r:pair.unit.r},b={q:pair.defender.q,r:pair.defender.r};E.swapChallenge(pair.unit,pair.defender);E.syncObjective(state,pair.unit);E.syncObjective(state,pair.defender);pair.unit.lastMovePath=[a,b];pair.defender.lastMovePath=[b,a];targets[targets.indexOf(pair.defender)]=pair.unit;
@@ -375,22 +375,34 @@
     };
     if(!native.length){tactic();return;}
     if(isAiTeam(side)&&Math.max(...native.map(p=>p.unit.hp-p.defender.hp))<3){tactic();return;}
-    exChoose(side,native,"Challenge",pair=>usePair(pair,done),tactic,p=>`${p.unit.name} → ${p.defender.name||"Garrison"}`,p=>p.unit.hp-p.defender.hp);
+    exChoose(side,native,"Challenge",pair=>usePair(pair,done),tactic,p=>`${p.unit.name} → ${p.defender.name||"Garrison"}`,p=>p.unit.hp-p.defender.hp,"Skip Ability");
   }
   function exPermet(attacker,defender,weapon,result,done){
-    if(!result||result.exPermetOffered||E.responsesBlocked(attacker,result.sharedThreshold?(attacker.lastAoeTargets||[defender]):[defender],attacker.team)){done();return;}result.exPermetOffered=true;
+    if(!result||result.exPermetOffered||uniCombatBlocked(attacker.team)||E.responsesBlocked(attacker,result.sharedThreshold?(attacker.lastAoeTargets||[defender]):[defender],attacker.team)){done();return;}result.exPermetOffered=true;
     const aerial=state.units.find(u=>u.rwsType==="bit-stave"&&u.team===attacker.team&&u.zone==="board"&&u.energy>=1&&(u===attacker||(E.distance(u,attacker)<=3&&E.hasLineOfSight(state,u,attacker))));
-    const dice=(result.dice||[]).map((d,i)=>({d,i,result:result.results[i]})).filter(x=>x.result!=="critical");
+    const allDice=(result.dice||[]).map((d,i)=>({d,i,result:result.results[i]}));
+    const dice=allDice.filter(x=>x.result!=="critical");
     if(!aerial||!dice.length){done();return;}
-    const apply=x=>{aerial.energy--;clearAdvanceUndo(aerial);E.setCriticalDie(state,attacker,defender,weapon,result,x.i);if(result.sharedThreshold)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,attacker.lastAoeTargets||[]);addLog(`Permet Burst: ${aerial.name} เปลี่ยนเต๋า ${x.d} เป็น Critical`);lastDice=result;renderAll();done();};
-    if(isAiTeam(attacker.team)){const miss=dice.find(x=>x.result==="miss");if(miss||(!result.criticals&&weapon.critical))apply(miss||dice[0]);else done();return;}
-    exChoose(attacker.team,dice,"Permet Burst · Energy 1",apply,done,x=>`Die ${x.i+1}: ${x.d} (${x.result}) → Critical`);
+    let resolved=false;
+    const skip=()=>{if(resolved)return;resolved=true;done();};
+    const apply=x=>{if(resolved)return;if(aerial.energy<1||!dice.includes(x)){skip();return;}resolved=true;E.setCriticalDie(state,attacker,defender,weapon,result,x.i);aerial.energy--;clearAdvanceUndo(aerial);if(result.sharedThreshold)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,attacker.lastAoeTargets||[]);addLog(`Permet Burst: ${aerial.name} เปลี่ยนเต๋า ${x.d} เป็น Critical`);lastDice=result;renderAll();done();};
+    if(isAiTeam(attacker.team)){const miss=dice.find(x=>x.result==="miss");if(miss||(!result.criticals&&weapon.critical))apply(miss||dice[0]);else skip();return;}
+    exConfirmPermet(aerial,dice,apply,skip,allDice);
+  }
+  function exConfirmPermet(aerial,dice,apply,skip,allDice=dice){
+    const modal=ensureModal();let selected=null;let closed=false;
+    modal.innerHTML=`<div class="modal-card newtype-modal permet-modal"><span class="eyebrow">RESPONSE · AFTER ATTACK ROLL</span><div class="permet-source"><img class="permet-source-icon" src="${aerial.icon||"assets/icons/icon-aerial.png"}" alt="Aerial"><div><h2>PERMET BURST</h2><p>⚡ ENERGY COST 1 · ${aerial.name}</p></div></div><div class="permet-energy"><span>Energy: <strong>${aerial.energy}</strong></span><span>After use: <strong>${aerial.energy-1}</strong></span></div><p data-permet-status aria-live="polite">Select a die to change to Critical.</p><div class="reroll-picker">${allDice.map(x=>`<button type="button" ${x.result==="critical"?'disabled title="Already Critical"':`data-permet-die="${x.i}"`} aria-pressed="false" aria-label="Die ${x.i+1}: ${x.d} (${x.result})"><span class="die ${x.result}">${x.d}</span><small>Die ${x.i+1} · ${x.result.toUpperCase()}</small></button>`).join("")}</div><div class="modal-actions"><button class="action-btn" data-permet-skip>Skip Ability</button><button class="primary-btn" data-permet-confirm disabled>Confirm</button></div></div>`;
+    modal.classList.add("show");lockResolutionModal(modal,"[data-permet-die]");
+    const confirm=modal.querySelector("[data-permet-confirm]"),buttons=modal.querySelectorAll("[data-permet-die]"),status=modal.querySelector("[data-permet-status]");
+    buttons.forEach(b=>b.addEventListener("click",()=>{if(closed)return;selected=dice.find(x=>x.i===Number(b.dataset.permetDie));buttons.forEach(other=>{const active=other===b;other.classList.toggle("selected",active);other.setAttribute("aria-pressed",String(active));});confirm.disabled=!selected;status.textContent=`Die ${selected.i+1}: ${selected.d} → Critical`; }));
+    confirm.addEventListener("click",()=>{if(closed||!selected)return;closed=true;closeModal();apply(selected);});
+    modal.querySelector("[data-permet-skip]").addEventListener("click",()=>{if(closed)return;closed=true;closeModal();skip();});
   }
   function exLockdown(attacker,defender,done){
-    const r=E.ownRws(state,attacker);if(E.responsesBlocked(attacker,[defender],attacker.team)||attacker.rwsType!=="corax"||attacker.zone!=="board"||attacker.energy<1||!defender?.weapons||defender.zone!=="board"||r?.zone!=="board"||E.distance(r,defender)!==1){done();return;}
+    const r=E.ownRws(state,attacker);if(uniCombatBlocked(attacker.team)||E.responsesBlocked(attacker,[defender],attacker.team)||attacker.rwsType!=="corax"||attacker.zone!=="board"||attacker.energy<1||!defender?.weapons||defender.zone!=="board"||r?.zone!=="board"||E.distance(r,defender)!==1){done();return;}
     const apply=()=>{attacker.energy--;clearAdvanceUndo(attacker);applyDebuff(defender,"slow");addLog(`Lockdown: ${defender.name} ติด Slow`);renderAll();done();};
     if(isAiTeam(attacker.team)){if(!defender.statuses.slow)apply();else done();return;}
-    exChoose(attacker.team,[defender],"Lockdown · Energy 1",apply,done,t=>`${t.name} → Slow`);
+    exChoose(attacker.team,[defender],"Lockdown · Energy 1",apply,done,t=>`${t.name} → Slow`,undefined,"Skip Ability");
   }
   function showRwsCard(rws){
     const modal=ensureModal();modal.innerHTML=`<div class="modal-card unit-card-modal"><button class="modal-close" aria-label="ปิด">×</button><img class="modal-card-image unit-sheet" src="${globalThis.GA_I18N?.cardPath(rws.card)||rws.card}" alt="${rws.name}"><div class="unit-card-summary"><span class="eyebrow">REMOTE WEAPON SYSTEM · HP 1 · VP 2</span><h2>${rws.name}</h2><p>${globalThis.GA_I18N?.language === "en" ? (rws.textEn || rws.text) : rws.text}${englishCardText(rws)}</p><p>RWS Return: กลับ Supply เมื่อ RWS หรือ Unit เจ้าของถูกทำลาย<small class="card-translation" lang="en">Return this RWS to its owner's supply when this RWS or its owner is defeated.</small></p></div></div>`;modal.classList.add("show");lockResolutionModal(modal,".modal-close");modal.querySelector(".modal-close").addEventListener("click",closeModal);
@@ -2126,7 +2138,7 @@
       const kickUnitTargets=mode.type==="char-kick"?[...state.units].filter(target=>target.zone==="board"&&target.team!==unit.team&&mode.targets?.has(E.key(target.q,target.r))):[];
       const kickGarrisonTargets=mode.type==="char-kick"?[...state.garrisons,...E.deployedRws(state)].filter(target=>target.team!==unit.team&&mode.targets?.has(E.key(target.q,target.r))):[];
       const dropWarning=mode.type==="move"&&/dash/i.test(mode.label||"")&&E.carriedObjective(state,unit)?'<div class="attack-range-note"><strong>WARNING · DROP OBJECTIVE</strong><small>Dash leaves the carried flag on the starting hex.</small></div>':"";
-      const charKickAlert=mode.type==="char-kick"?`<div class="char-kick-alert"><strong>CHAR KICK</strong><span>DAMAGE 1</span><small>${draftKick?`ทำ Damage เพื่อยืนยัน Dash · TL${movementDraft?.cost??0}`:"เลือก UNIT, GARRISON หรือ RWS ศัตรูที่ติดกัน"}</small></div>`:"";
+      const charKickAlert=mode.type==="char-kick"?`<div class="char-kick-alert"><strong>CHAR KICK</strong><span>DAMAGE 1</span><small>${draftKick?`Dash TL${movementDraft?.cost??0} · SELECT TARGET`:"เลือก UNIT, GARRISON หรือ RWS ศัตรูที่ติดกัน"}</small></div>`:"";
       const kickButtons=mode.type==="char-kick"?[
         ...kickUnitTargets.map(target=>`<button class="command-item char-kick-damage" data-char-kick-unit="${target.id}"><span>ทำ Damage 1</span><small>${target.name}</small></button>`),
         ...kickGarrisonTargets.map(target=>`<button class="command-item char-kick-damage" data-char-kick-garrison="${target.id}"><span>ทำ Damage 1</span><small>${target.entityType==="rws"?target.name:`${teamMeta(target.team).short} Garrison`}</small></button>`)
@@ -2135,9 +2147,9 @@
       const pullAlert=mode.type==="pull-target"?`<div class="char-kick-alert push-direction-alert"><strong>PULL</strong><span>UP TO 1 HEX</span><small>เลือก Hex สีแดงที่ใกล้ผู้ดึงขึ้น · หรือเลือก Pull 0 เพื่อไม่เคลื่อนที่</small></div>`:"";
       const attackAlert=mode.type==="attack"?`<div class="attack-range-note"><strong>RANGE ${mode.weapon.range} · ${mode.targets.size} VALID TARGET${mode.targets.size===1?"":"S"}</strong><small>Dark red: attack range · Bright red: valid target${mode.losBlockedTargets?.size?" · Dashed: LOS blocked":""}</small>${mode.losWarningKey?'<span class="attack-los-note" role="status">⚠ LOS BLOCKED — Cannot attack this target.</span>':""}</div>`:"";
       const aoeConfirm=mode.type==="aoe-confirm";
-      const backText=draftKick?"‹ Back · เปลี่ยนจุด Dash":aoeConfirm?"‹ Back · เปลี่ยนทิศ":"‹ Back";
-      const backSub=draftKick?"SELECT DASH HEX AGAIN":aoeConfirm?"SELECT DIRECTION AGAIN":"CANCEL";
-      const cancelButton=mode.required?"":`<button class="command-item command-nav" id="cancel-mode"><span>${backText}</span><small>${backSub}</small></button>`;
+      const backText=draftKick?"‹ Back · เปลี่ยนจุด Dash":mode.adjustableMovement&&movementDraft?.charDash?"Cancel Dash":aoeConfirm?"‹ Back · เปลี่ยนทิศ":"‹ Back";
+      const backSub=draftKick?"SELECT DASH HEX AGAIN":mode.adjustableMovement&&movementDraft?.charDash?"RETURN TO START":aoeConfirm?"SELECT DIRECTION AGAIN":"CANCEL";
+      const cancelButton=mode.required||(mode.type==="char-kick"&&!draftKick)?"":`<button class="command-item command-nav" id="cancel-mode"><span>${backText}</span><small>${backSub}</small></button>`;
       const stopPushButton=mode.type==="push-direction"&&mode.canStop?`<button class="command-item" id="stop-push"><span>หยุด Push</span><small>ยืนยันระยะปัจจุบัน</small></button>`:"";
       const stopPullButton=mode.type==="pull-target"&&mode.canStop?`<button class="command-item" id="stop-pull"><span>Pull 0</span><small>ไม่เคลื่อนที่ · การโจมตียังดำเนินต่อ</small></button>`:"";
       const twinDirectionButtons=mode.type==="aoe-direction"?(mode.directionChoices||[]).map(choice=>`<button class="command-item" data-aoe-rotation="${choice.rotation}"><span>แนวยิง ${choice.rotation+1}</span><small>${choice.legal?`${choice.targets.length} TARGET${choice.targets.length===1?"":"S"}`:"PREVIEW"}</small></button>`).join(""):"";
@@ -2157,7 +2169,7 @@
       menu.querySelector("#stay-in-place")?.addEventListener("click",()=>completeMove(unit.q,unit.r));
       menu.querySelector("#stop-push")?.addEventListener("click",()=>mode?.stopCallback?.());
       menu.querySelector("#stop-pull")?.addEventListener("click",()=>mode?.stopCallback?.());
-      menu.querySelector("#cancel-mode")?.addEventListener("click",()=>{if(!mode||mode.required)return;const back=mode.returnMenu||"main";const onCancel=mode.onCancel;mode=null;menuOpen=true;menuView=back;if(onCancel)onCancel();renderAll();});
+      menu.querySelector("#cancel-mode")?.addEventListener("click",()=>{if(!mode||mode.required)return;if(mode.type==="char-kick"&&mode.fromDashDraft){backCharKickDraft(unit);return;}const back=mode.returnMenu||"main";const onCancel=mode.onCancel;mode=null;menuOpen=true;menuView=back;if(onCancel)onCancel();renderAll();});
       positionCommandMenu(unit);
       return;
     }
@@ -2176,8 +2188,9 @@
       menu.querySelectorAll("[data-menu-action]").forEach(btn=>btn.addEventListener("click",()=>{
         const action=btn.dataset.menuAction;
         if(action==="confirm-dash"){
-          const afterEffects=movementDraft?.afterEffects;const skipCharKick=!!movementDraft?.charDash;
-          menuOpen=false;commitMovementDraft(()=>{if(afterEffects)afterEffects();else menuOpen=true;renderAll();},{skipCharKick});return;
+          if(movementDraft?.charDash&&offerCharKickDraft(unit)){renderAll();return;}
+          const afterEffects=movementDraft?.afterEffects;
+          menuOpen=false;commitMovementDraft(()=>{if(afterEffects)afterEffects();else menuOpen=true;renderAll();});return;
         }
         if(action==="adjust-dash"){openMovementDraft(unit);return;}
         if(action==="cancel-dash"){cancelMovementDraft();return;}
@@ -2660,14 +2673,7 @@
   }
 
   function beginAdjustableCharDash(unit,cost,label,onComplete=null,options={}) {
-    const started=beginAdjustableMovement(unit,D.rules.dash.distance+1,cost,label,"dash",!!options.primaryAction);
-    if(started&&movementDraft?.unitId===unit.id){
-      movementDraft.charDash=true;
-      movementDraft.afterEffects=onComplete;
-      movementDraft.onCommit=options.onCommit||null;
-      movementDraft.onCancel=options.onCancel||onComplete||null;
-    }
-    return started;
+    return beginAdjustableMovement(unit,D.rules.dash.distance+1,cost,label,"dash",!!options.primaryAction,{charDash:true,afterEffects:onComplete,onCommit:options.onCommit||null,onCancel:options.onCancel||onComplete||null});
   }
 
   function resolveBlockedDeployment(unit) {
@@ -2686,7 +2692,7 @@
     return true;
   }
 
-  function beginAdjustableMovement(unit,allowance,cost,label,movementType,primaryAction) {
+  function beginAdjustableMovement(unit,allowance,cost,label,movementType,primaryAction,draftOptions={}) {
     if(!unit||unit.zone==="reserve")return false;
     if(movementDraft?.unitId===unit.id&&movementDraft.movementType===movementType)return openMovementDraft(unit);
     const engaged=E.engagedTargets(state,unit);
@@ -2708,7 +2714,7 @@
       engaged:engaged.length>0, waterPenalty:waterPenalty>0,
       placed:false,
       activationBefore:{advanced:!!state.activation.advanced,actionUsed:!!state.activation.actionUsed,timelineSpent:state.activation.timelineSpent||0},
-      cost,label,movementType,primaryAction
+      cost,label,movementType,primaryAction,...draftOptions
     };
     return openMovementDraft(unit);
   }
@@ -2719,11 +2725,11 @@
     // Adjustable movement targets are always calculated from the original hex.
     // If the unit was already previewed elsewhere, restore it to the origin while
     // selecting again so the highlighted range cannot look like extra movement.
-    if(draft.placed&&(unit.q!==draft.origin.q||unit.r!==draft.origin.r)){
+    if(draft.placed){
       unit.q=draft.origin.q; unit.r=draft.origin.r; unit.zone=draft.origin.zone;
-      draft.placed=false;
-      if(draft.primaryAction)state.activation.actionUsed=false;
-      if(draft.movementType==="advance")state.activation.advanced=false;
+      draft.placed=false;draft.path=null;unit.lastMovePath=null;
+      if(draft.primaryAction)state.activation.actionUsed=!!draft.activationBefore?.actionUsed;
+      if(draft.movementType==="advance")state.activation.advanced=!!draft.activationBefore?.advanced;
     }
     // Rebuild the legal area from the saved origin every time the preview is reopened.
     // This prevents a previewed position from ever becoming a new movement origin
@@ -2982,7 +2988,7 @@
 
   function offerCharKickDraft(unit) {
     const draft=movementDraft;
-    if(!draft?.charDash||draft.unitId!==unit.id)return false;
+    if(!draft?.charDash||draft.unitId!==unit.id||uniCombatBlocked(unit.team))return false;
     const targets=adjacentCharKickTargets(unit);
     if(!targets.all.length)return false;
     addLog(`Char Kick: เลือก Unit, Garrison หรือ RWS ศัตรูที่ติดกันเพื่อทำ Damage 1 หรือ Back เพื่อเปลี่ยนจุด Dash`);
@@ -2990,14 +2996,20 @@
       type:"char-kick",unitId:unit.id,targets:new Set(targets.all.map(target=>E.key(target.q,target.r))),
       returnMenu:"main",fromDashDraft:true,
       hint:`Char Kick: ทำ Damage 1 เพื่อยืนยัน ${draft.label} (TL${draft.cost}) หรือ Back เพื่อเปลี่ยนจุด Dash`,
-      onCancel:()=>openMovementDraft(unit)
+      onCancel:()=>backCharKickDraft(unit)
     };
     menuOpen=true;menuView="main";
     return true;
   }
 
+  // Back rewinds only the uncommitted destination, not the Dash or its trigger.
+  function backCharKickDraft(unit){
+    if(!unit||!movementDraft?.charDash||movementDraft.unitId!==unit.id)return false;
+    return openMovementDraft(unit);
+  }
+
   function resolveCharKickTarget(unit,target,continuation=null) {
-    if(!unit||!target||target.team===unit.team)return false;
+    if(!unit||!target||target.team===unit.team||target.zone!=="board"||E.distance(unit,target)!==1)return false;
     const draft=movementDraft?.charDash&&movementDraft.unitId===unit.id?movementDraft:null;
     const dealKick=done=>{
       if(target.zone!=="board"){done();return;}
@@ -3097,7 +3109,7 @@
       if(offerShujiKick(unit,afterEffects,movementOccurred))return;
       return;
     }
-    if (!options.skipCharKick && ["chars-zaku","red-comet-zaku"].includes((unit?.originalId||unit?.id)) && movementType==="dash"&&!uniCombatBlocked(unit.team)) {
+    if (movementOccurred && !options.skipCharKick && ["chars-zaku","red-comet-zaku"].includes((unit?.originalId||unit?.id)) && movementType==="dash"&&!uniCombatBlocked(unit.team)) {
       const targets=adjacentCharKickTargets(unit);
       if (targets.all.length) {
         addLog(`Char Kick พร้อมใช้งานหลัง Dash — เลือก Unit, Garrison หรือ RWS ศัตรูที่ติดกันเพื่อสร้าง Damage 1`);
@@ -4070,10 +4082,11 @@
         E.advanceUnitTimeline(state,returningUnit,Math.max(0,weapon.timeline-1));
         closeModal();renderAll();
         const returnTargets=[attacker];
+        const returnDone=uniScopedOptions(returningUnit,returnTargets,{onComplete:done}).onComplete;
         offerBeforeAttackRollTactics(returningUnit,returnTargets,weapon,canContinue=>{
           const returnTarget=returnTargets[0];
           if(!canContinue||returningUnit.zone!=="board"||returnTarget.zone!=="board"){
-            addLog(`Return Fire · ${weapon.name}: การโจมตีจบก่อน Attack Roll`);renderAll();done();return;
+            addLog(`Return Fire · ${weapon.name}: การโจมตีจบก่อน Attack Roll`);renderAll();returnDone();return;
           }
           const result=E.rollAttack(state,returningUnit,returnTarget,weapon);
           result.displayOwnerTeam=returningUnit.team;
@@ -4100,7 +4113,7 @@
                       openPostCombatResponses([
                         {cards:returnAttackerResponses,role:"attacker",responders:[returningUnit]},
                         {cards:returnDefenderResponses,role:"defender",responders:returnDefenderResponders}
-                      ],returningUnit,returnTarget,0,done);
+                      ],returningUnit,returnTarget,0,returnDone);
                     });
                   },returningUnit,splashPlan?.penaltyOrder);
                 };

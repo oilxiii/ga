@@ -3070,3 +3070,14 @@ html[lang=en] .modal-card p,html[lang=en] .rules-list li{overflow-wrap:anywhere;
 
 /* Highlight a legal enemy RWS during Char Kick without changing normal RWS styling. */
 .rws-node.char-kick-victim > circle { stroke:#ff203d; stroke-width:4.5; }
+
+/* Beta15.7.16: explicit optional Response confirmation. */
+.permet-energy { display:flex; flex-wrap:wrap; justify-content:center; gap:12px 24px; margin:12px 0; }
+.permet-modal .reroll-picker button.selected { outline:2px solid #6fdcff; border-color:#6fdcff; background:#17364a; }
+.permet-modal [data-permet-confirm]:disabled { opacity:.45; cursor:not-allowed; }
+.permet-modal .reroll-picker button:disabled { opacity:.5; cursor:default; }
+
+.permet-source { display:flex; align-items:center; justify-content:center; gap:14px; margin:12px 0; }
+.permet-source-icon { width:76px; height:76px; flex:0 0 76px; object-fit:contain; border:1px solid #6fdcff; border-radius:50%; background:#102536; }
+.permet-source h2,.permet-source p { margin:4px 0; }
+@media(max-width:480px){.permet-source-icon{width:56px;height:56px;flex-basis:56px;}.permet-source{gap:10px;}}
