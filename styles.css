@@ -3037,3 +3037,33 @@ html[lang=en] .modal-card p,html[lang=en] .rules-list li{overflow-wrap:anywhere;
   .command-dock .command-item { min-height:38px; padding:5px 6px; }
   .command-dock .command-caption { gap:5px; padding:4px 5px 6px; }
 }
+
+/* Beta15.7.14: reserve each label's natural word width. Share spare row
+   space with its metadata; if both cannot fit, wrap metadata as a whole
+   rather than splitting an English word. Keep the original dock dimensions. */
+.command-dock .command-item {
+  flex-wrap:wrap;
+  column-gap:8px;
+  row-gap:2px;
+  overflow-wrap:normal;
+  word-break:normal;
+}
+.command-dock .command-item > span {
+  flex:1 1 min-content;
+  min-width:min-content;
+  max-width:max-content;
+  white-space:normal;
+  overflow-wrap:normal;
+  word-break:normal;
+  hyphens:none;
+}
+.command-dock .command-item > small {
+  flex:1 1 min-content;
+  min-width:min-content;
+  margin-left:auto;
+  white-space:normal;
+  overflow-wrap:normal;
+  word-break:normal;
+  hyphens:none;
+  text-align:right;
+}
